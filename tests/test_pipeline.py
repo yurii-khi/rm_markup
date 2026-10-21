@@ -561,3 +561,24 @@ def test_a_screenshot_that_keeps_failing_is_announced_once(folder, cloud, pipeli
     run(pipeline, now + timedelta(seconds=30), 3 * 60 * 60)
 
     assert len([alert for alert in alerts if "shot.png keeps failing" in alert]) == 1
+
+
+def test_a_tablet_replace_that_keeps_failing_backs_off_and_is_announced(folder, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+    cloud.draw("shot", now + timedelta(seconds=30))
+    cloud.replace_fails = True
+
+    run(pipeline, now + timedelta(seconds=30), 3 * 60 * 60)
+
+    assert cloud.gets < 30
+    assert len([alert for alert in alerts if "shot.png keeps failing" in alert]) == 1
+
+
+def test_a_screenshot_deleted_on_the_mac_pauses_without_downloading(folder, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    cloud.draw("shot", now + timedelta(seconds=30))
+    path.unlink()
+
+    run(pipeline, now + timedelta(seconds=30), 60 * 60)
+
+    assert cloud.gets == 0

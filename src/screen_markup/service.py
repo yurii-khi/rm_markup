@@ -105,10 +105,14 @@ def _wait_for_access(folder: Path) -> None:
                 "Files and Folders (or Full Disk Access)",
                 folder,
             )
-            if not announced:
-                notify.send("macOS blocks access to the screenshots folder; allow it in Privacy & Security")
-                announced = True
-            time.sleep(RETRY_SECONDS)
+            notice = "macOS blocks access to the screenshots folder; allow it in Privacy & Security"
+        except OSError as error:
+            log.error("cannot read the screenshots folder: %s", error)
+            notice = f"Cannot read the screenshots folder {folder}"
+        if not announced:
+            notify.send(notice)
+            announced = True
+        time.sleep(RETRY_SECONDS)
 
 
 def _list_waiting_for_dialog(folder: Path) -> None:

@@ -17,6 +17,10 @@ SOURCE = Path(__file__).resolve().parents[2]
 
 def install(label: str) -> None:
     binary = _install_tool()
+    previous = _label()
+    if previous != label:
+        _launchctl("bootout", f"{_domain()}/{previous}", check=False)
+        (AGENTS / f"{previous}.plist").unlink(missing_ok=True)
     plist = AGENTS / f"{label}.plist"
     AGENTS.mkdir(parents=True, exist_ok=True)
     plist.write_bytes(
@@ -48,7 +52,9 @@ def uninstall() -> None:
     _launchctl("bootout", f"{_domain()}/{label}", check=False)
     (AGENTS / f"{label}.plist").unlink(missing_ok=True)
     (STATE / "label").unlink(missing_ok=True)
-    subprocess.run(["uv", "tool", "uninstall", "screen-markup"], capture_output=True)
+    tool = subprocess.run(["uv", "tool", "uninstall", "screen-markup"], capture_output=True, text=True)
+    if tool.returncode != 0:
+        raise SystemExit(f"unloaded {label}, but uv tool uninstall failed: {tool.stderr.strip()}")
     print(f"uninstalled {label}; screenshots, their marked-up versions and the state in {STATE} stay")
 
 

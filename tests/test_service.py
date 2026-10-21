@@ -29,9 +29,20 @@ def test_a_screenshot_vanishing_during_the_startup_scan_does_not_stop_the_servic
     (folder / "vanishing.png").write_bytes(b"png")
     monkeypatch.setattr(service, "STATE", tmp_path / "state")
     monkeypatch.setattr(service, "Observer", NoObserver)
-    monkeypatch.setattr(service, "_wait_for_access", lambda folder: None, raising=False)
+    monkeypatch.setattr(service, "_wait_for_access", lambda folder: None)
     monkeypatch.setattr(service.Pipeline, "offer", vanished)
     monkeypatch.setattr(service.time, "sleep", stop)
 
     with pytest.raises(Stopped):
         service.run(folder)
+
+
+def test_a_missing_screenshot_folder_is_waited_for_and_announced(tmp_path, monkeypatch):
+    notices = []
+    monkeypatch.setattr(service.notify, "send", lambda message, open_path=None: notices.append(message))
+    monkeypatch.setattr(service.time, "sleep", stop)
+
+    with pytest.raises(Stopped):
+        service._wait_for_access(tmp_path / "missing")
+
+    assert notices == [f"Cannot read the screenshots folder {tmp_path / 'missing'}"]

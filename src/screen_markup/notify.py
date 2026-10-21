@@ -10,7 +10,7 @@ TITLE = "Screen markup"
 
 def send(message: str, open_path: Path | None = None) -> None:
     """terminal-notifier can open the file on click; osascript still works when its notifications are off."""
-    clickable = ["terminal-notifier", "-title", TITLE, "-message", message, "-group", "screen-markup"]
+    clickable = ["terminal-notifier", "-title", TITLE, "-message", message]
     if open_path:
         clickable += ["-execute", f"open {shlex.quote(str(open_path))}"]
     plain = ["osascript", "-e", f"display notification {_quoted(message)} with title {_quoted(TITLE)}"]

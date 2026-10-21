@@ -146,6 +146,8 @@ class Pipeline:
         return listed is not None and listed >= item.sent_at.replace(second=0, microsecond=0)
 
     def _bake(self, item: Item, now: datetime) -> None:
+        path = Path(item.path)
+        original = Image.open(path)
         with tempfile.TemporaryDirectory() as work:
             rmdoc = self.cloud.get(item.name, Path(work))
             strokes = read_rmdoc(rmdoc)
@@ -154,8 +156,6 @@ class Pipeline:
                 return
             if self.cloud.modified(item.name) != item.seen:
                 return
-            path = Path(item.path)
-            original = Image.open(path)
             marked = compose(original, strokes)
             self.staging.mkdir(parents=True, exist_ok=True)
             staged = self.staging / path.name
@@ -173,12 +173,12 @@ class Pipeline:
         staged = Path(item.staged)
         if item.name in listed and staged.exists():
             with tempfile.TemporaryDirectory() as work:
-                rmdoc = self.cloud.get(item.name, Path(work))
-                if _document_pdf(rmdoc) != _staged_pdf(staged).read_bytes():
-                    log.info("%s still holds its strokes; baking it again", item.name)
-                    item.staged = None
-                    return
-                drawn_since = _has_strokes(rmdoc)
+                pdf, drawn_since = _tablet_copy(self.cloud.get(item.name, Path(work)))
+            if pdf != _staged_pdf(staged).read_bytes():
+                log.info("%s still holds its strokes; baking it again", item.name)
+                item.staged = None
+                self._bake(item, now)
+                return
             item.seen, item.seen_at = self.cloud.modified(item.name), now
             if not drawn_since:
                 item.baseline = item.seen
@@ -217,14 +217,11 @@ def _staged_pdf(staged: Path) -> Path:
     return staged.with_name(f"{staged.name}.pdf")
 
 
-def _document_pdf(rmdoc: Path) -> bytes:
+def _tablet_copy(rmdoc: Path) -> tuple[bytes, bool]:
     with zipfile.ZipFile(rmdoc) as archive:
-        return archive.read(next(name for name in archive.namelist() if name.endswith(".pdf")))
-
-
-def _has_strokes(rmdoc: Path) -> bool:
-    with zipfile.ZipFile(rmdoc) as archive:
-        return any(name.endswith(".rm") for name in archive.namelist())
+        names = archive.namelist()
+        pdf = archive.read(next(name for name in names if name.endswith(".pdf")))
+        return pdf, any(name.endswith(".rm") for name in names)
 
 
 def _digest(path: Path) -> str:
