@@ -4,8 +4,7 @@ Marks up Mac screenshots by hand on a reMarkable tablet. Each new screenshot goe
 one-page PDF; once it has been drawn on and closed, the strokes are baked into the original image
 at full resolution and the result replaces the screenshot.
 
-Work in progress: today it composes a downloaded document's strokes onto its image by hand. The
-watcher and the background agent come next.
+Work in progress: it runs in a terminal for now; starting at login comes next.
 
 ## Requirements
 
@@ -15,6 +14,20 @@ watcher and the background agent come next.
 - A folder named `screenshots` at the tablet's root. The tool reads and writes nothing else there.
 
 ## Usage
+
+```sh
+uv run screen-markup run
+```
+
+This watches the macOS screenshot folder (`--folder` to override). Screenshots already there on the
+first run stay put. Each new one goes to the tablet. When you close a document you drew on, the
+strokes are baked into the screenshot and into the tablet's copy, usually within half a minute
+(up to a minute and a half for a document untouched for 20 minutes). Drawing on the same document
+again adds to it. A document with added pages is left alone; once they are removed it is baked at
+the next retry, within half an hour. A document deleted on the tablet is never sent again. State lives in
+`~/Library/Application Support/screen_markup/`.
+
+To compose a downloaded document by hand:
 
 ```sh
 uv run screen-markup compose <document>.rmdoc <screenshot>.png <output>.png

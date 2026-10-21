@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import zipfile
 from dataclasses import dataclass
@@ -30,6 +31,10 @@ PALETTE = {
 ERASERS = {si.Pen.ERASER, si.Pen.ERASER_AREA}
 
 
+class ExtraPages(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class Stroke:
     pen: si.Pen
@@ -40,12 +45,14 @@ class Stroke:
 
 def read_rmdoc(rmdoc: Path) -> list[Stroke]:
     with zipfile.ZipFile(rmdoc) as archive:
-        pages = [name for name in archive.namelist() if name.endswith(".rm")]
-        if not pages:
-            return []
+        names = archive.namelist()
+        content = json.loads(archive.read(next(name for name in names if name.endswith(".content"))))
+        pages = [page for page in content.get("cPages", {}).get("pages", []) if "deleted" not in page]
         if len(pages) > 1:
-            log.warning("%s has %d pages; only the first is drawn", rmdoc.name, len(pages))
-        return read_page(archive.read(sorted(pages)[0]))
+            raise ExtraPages(f"{rmdoc.stem} has {len(pages)} pages; remove the added ones to bake it")
+        screenshot = {page["id"] for page in pages if page.get("redir", {}).get("value") == 0}
+        strokes = [name for name in names if Path(name).stem in screenshot and name.endswith(".rm")]
+        return read_page(archive.read(strokes[0])) if strokes else []
 
 
 def read_page(data: bytes) -> list[Stroke]:

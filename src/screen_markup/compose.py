@@ -21,12 +21,11 @@ def compose(image: Image.Image, strokes: list[Stroke]) -> Image.Image:
     base = image.convert("RGBA")
     ink = _render(base.size, [s for s in strokes if s.pen not in TRANSLUCENT])
     highlight = _render(base.size, [s for s in strokes if s.pen in TRANSLUCENT])
-    highlight_alpha = highlight.getchannel("A")
 
     highlighted = ImageChops.multiply(flatten(base), highlight.convert("RGB")).convert("RGBA")
-    highlighted.putalpha(ImageChops.lighter(base.getchannel("A"), highlight_alpha))
+    highlighted.putalpha(highlight.getchannel("A"))
 
-    result = Image.alpha_composite(Image.composite(highlighted, base, highlight_alpha), ink)
+    result = Image.alpha_composite(Image.alpha_composite(base, highlighted), ink)
     return result if image.has_transparency_data else result.convert("RGB")
 
 
@@ -52,4 +51,4 @@ def _render(size: tuple[int, int], strokes: list[Stroke]) -> Image.Image:
                 fill=colour,
             )
             previous = point
-    return layer.resize(size, Image.Resampling.LANCZOS)
+    return layer.resize(size, Image.Resampling.BOX)

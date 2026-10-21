@@ -84,3 +84,15 @@ def test_saved_output_keeps_the_resolution_and_colour_profile(tmp_path):
     result = Image.open(tmp_path / "out.png")
     assert result.info["dpi"] == pytest.approx((144, 144), abs=0.01)
     assert result.info["icc_profile"] == b"profile"
+
+
+def test_highlighter_edges_over_transparent_pixels_keep_their_colour():
+    image = Image.new("RGBA", (400, 200), (0, 0, 0, 0))
+    stroke = Stroke(si.Pen.HIGHLIGHTER_2, (255, 237, 117), [(*to_rm(px, 100.25, 400), 40) for px in range(20, 381, 10)])
+
+    column = [compose(image, [stroke]).getpixel((200, y)) for y in range(80, 121)]
+
+    edges = [pixel for pixel in column if 0 < pixel[3] < 255]
+    assert edges
+    for *rgb, _ in edges:
+        assert rgb == pytest.approx([255, 237, 117], abs=2)
