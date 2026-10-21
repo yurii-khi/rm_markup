@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 POLL = timedelta(seconds=60)
 POLL_WHILE_ACTIVE = timedelta(seconds=10)
 LONGEST_RETRY_MINUTES = 30
+STUCK_AFTER = 5
 SIGN_IN_REMINDER = timedelta(hours=6)
 SIGN_IN_FAILURE = re.compile(r"token|auth|unauthori[sz]ed|regist", re.IGNORECASE)
 
@@ -119,6 +120,8 @@ class Pipeline:
                 self._alert_once(f"unbakeable:{item.path}", now, f"{item.name} {error}")
             elif isinstance(error, rmcloud.RmapiError):
                 self._cloud_failed(error, now)
+            if item.failures >= STUCK_AFTER and not isinstance(error, Unbakeable):
+                self._alert_once(f"stuck:{item.path}", now, f"{Path(item.path).name} keeps failing: {error}")
         else:
             item.failures, item.retry_at = 0, None
         self.store.save(item)

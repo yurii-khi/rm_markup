@@ -67,6 +67,8 @@ def read_page(data: bytes) -> list[Stroke]:
 
 def _strokes(group: si.Group):
     if group.visible.value is False:
+        if any(item is not None for item in group.children.values()):
+            raise Unbakeable("has ink on a hidden layer; show it to bake it")
         return
     for item in group.children.values():
         if isinstance(item, si.Group):

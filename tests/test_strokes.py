@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pages import with_typed_text, with_unknown_block
+from pages import with_hidden_layer, with_typed_text, with_unknown_block
 from screen_markup.strokes import Unbakeable, read_page, read_rmdoc
 
 PAGE = (Path(__file__).parent / "fixtures/portrait-targets.rm").read_bytes()
@@ -27,6 +27,11 @@ def test_ink_in_a_block_this_version_cannot_read_refuses_the_page():
 def test_typed_text_refuses_the_page():
     with pytest.raises(Unbakeable, match="typed text"):
         read_page(with_typed_text(PAGE))
+
+
+def test_ink_on_a_hidden_layer_refuses_the_page():
+    with pytest.raises(Unbakeable, match="hidden layer"):
+        read_page(with_hidden_layer(PAGE))
 
 
 def test_the_only_page_is_read_whatever_its_layout_fields(tmp_path):

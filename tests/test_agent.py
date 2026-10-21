@@ -2,7 +2,7 @@ import plistlib
 import subprocess
 from datetime import datetime, timezone
 
-from screen_markup import agent
+from screen_markup import agent, rmcloud
 from screen_markup.store import Item, Store
 
 
@@ -12,12 +12,14 @@ def test_install_writes_a_login_agent_that_restarts_and_survives_without_a_termi
     monkeypatch.setattr(agent, "STATE", tmp_path / "state")
     monkeypatch.setattr(agent, "_install_tool", lambda: tmp_path / "bin/screen-markup")
     monkeypatch.setattr(agent, "_launchctl", lambda *args, check=True: calls.append(args))
+    monkeypatch.setattr(rmcloud, "RMAPI", "/opt/tools/rmapi")
 
     agent.install("com.example.screen-markup")
 
     plist = plistlib.loads((tmp_path / "LaunchAgents/com.example.screen-markup.plist").read_bytes())
     assert plist["ProgramArguments"] == [str(tmp_path / "bin/screen-markup"), "run"]
     assert plist["RunAtLoad"] and plist["KeepAlive"]
+    assert plist["EnvironmentVariables"]["SCREEN_MARKUP_RMAPI"] == "/opt/tools/rmapi"
     assert calls[-1][0] == "bootstrap"
     assert (tmp_path / "state/label").read_text() == "com.example.screen-markup"
 

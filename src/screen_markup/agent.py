@@ -5,6 +5,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import rmcloud
 from .service import LOG, STATE
 from .store import Item, Store
 
@@ -26,7 +27,10 @@ def install(label: str) -> None:
                 "RunAtLoad": True,
                 "KeepAlive": True,
                 "ThrottleInterval": 30,
-                "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+                "EnvironmentVariables": {
+                    "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+                    "SCREEN_MARKUP_RMAPI": rmcloud.RMAPI,
+                },
                 "StandardOutPath": str(LOG.with_suffix(".launchd.log")),
                 "StandardErrorPath": str(LOG.with_suffix(".launchd.log")),
             }

@@ -551,3 +551,13 @@ def test_a_day_of_failures_keeps_retrying_every_half_hour(folder, store, cloud, 
     now = run(pipeline, now, 1)
 
     assert store.items()[0].retry_at == now + timedelta(minutes=30)
+
+
+def test_a_screenshot_that_keeps_failing_is_announced_once(folder, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+    cloud.draw("shot", now + timedelta(seconds=30))
+    path.unlink()
+
+    run(pipeline, now + timedelta(seconds=30), 3 * 60 * 60)
+
+    assert len([alert for alert in alerts if "shot.png keeps failing" in alert]) == 1

@@ -2,7 +2,8 @@ import io
 import struct
 
 from rmscene import read_blocks, write_blocks
-from rmscene.scene_stream import RootTextBlock, simple_text_document
+from rmscene.scene_stream import RootTextBlock, TreeNodeBlock, simple_text_document
+from rmscene.tagged_block_common import LwwValue
 
 HEADER = 43
 LINE_BLOCK = 0x05
@@ -21,4 +22,14 @@ def with_typed_text(page: bytes, text: str = "typed") -> bytes:
     typed = [block for block in simple_text_document(text) if isinstance(block, RootTextBlock)]
     out = io.BytesIO()
     write_blocks(out, [*read_blocks(io.BytesIO(page)), *typed])
+    return out.getvalue()
+
+
+def with_hidden_layer(page: bytes) -> bytes:
+    blocks = list(read_blocks(io.BytesIO(page)))
+    for block in blocks:
+        if isinstance(block, TreeNodeBlock) and block.group.label.value:
+            block.group.visible = LwwValue(block.group.visible.timestamp, False)
+    out = io.BytesIO()
+    write_blocks(out, blocks)
     return out.getvalue()
