@@ -1,33 +1,40 @@
 import hashlib
 import logging
+import re
 import tempfile
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from PIL import Image
 
-from . import rmcloud
+from . import notify, rmcloud
 from .compose import compose, save
 from .files import is_screenshot, replace_keeping_metadata
 from .page import write_pdf
 from .store import Item, Store
-from .strokes import read_rmdoc
+from .strokes import Unbakeable, read_rmdoc
 from .tracking import is_active, is_done, needs_check, observe
 
 log = logging.getLogger(__name__)
 
 POLL = timedelta(seconds=60)
 POLL_WHILE_ACTIVE = timedelta(seconds=10)
-LONGEST_RETRY = timedelta(minutes=30)
+LONGEST_RETRY_MINUTES = 30
+SIGN_IN_REMINDER = timedelta(hours=6)
+SIGN_IN_FAILURE = re.compile(r"token|auth|unauthori[sz]ed|regist", re.IGNORECASE)
 
 
 class Pipeline:
-    def __init__(self, folder: Path, store: Store, staging: Path, cloud=rmcloud):
+    def __init__(self, folder: Path, store: Store, staging: Path, cloud=rmcloud, alert=notify.send):
         self.folder = folder
         self.store = store
         self.staging = staging
         self.cloud = cloud
+        self.alert = alert
         self._sizes: dict[Path, int] = {}
+        self._unlisted: set[str] = set()
+        self._alerted: dict[str, datetime] = {}
         self._next_poll = datetime.min.replace(tzinfo=timezone.utc)
 
     def offer(self, path: Path) -> None:
@@ -36,10 +43,6 @@ class Pipeline:
         if datetime.fromtimestamp(path.stat().st_birthtime).astimezone() < self.store.installed_at:
             return
         self._sizes[path] = -1
-
-    def scan(self) -> None:
-        for path in self.folder.iterdir():
-            self.offer(path)
 
     def tick(self, now: datetime) -> None:
         self._settle()
@@ -64,10 +67,12 @@ class Pipeline:
 
     def _arrive(self, path: Path) -> None:
         digest = _digest(path)
-        renamed = next((item for item in self.store.by_digest(digest) if not Path(item.path).exists()), None)
+        renamed = next(
+            (item for item in self.store.by_digest(digest) if not item.gone and not Path(item.path).exists()), None
+        )
         if renamed:
             log.info("%s was renamed to %s", Path(renamed.path).name, path.name)
-            previous, renamed.path, renamed.gone = renamed.path, str(path), False
+            previous, renamed.path = renamed.path, str(path)
             self.store.save(renamed, previous_path=previous)
         else:
             self.store.save(Item(str(path), digest))
@@ -78,6 +83,7 @@ class Pipeline:
             listed = self.cloud.listing()
         except rmcloud.RmapiError as error:
             log.warning("listing failed, retrying next poll: %s", error)
+            self._cloud_failed(error, now)
             self._next_poll = now + POLL
             return
         items = [item for item in self.store.items() if item.baseline and not item.gone]
@@ -88,27 +94,31 @@ class Pipeline:
         self._next_poll = now + (POLL_WHILE_ACTIVE if active else POLL)
 
     def _poll_one(self, item: Item, listed: dict[str, datetime], now: datetime) -> None:
-        if item.name not in listed:
-            log.info("%s is gone from the tablet; no longer tracked", item.name)
-            item.gone = True
-        elif item.staged:
-            self._swap(item)
-        elif needs_check(item, listed[item.name], now):
-            observe(item, self.cloud.modified(item.name), now)
-            if is_done(item, now):
-                self._bake(item, now)
+        if item.staged:
+            self._resume(item, listed, now)
+        elif item.name not in listed:
+            if item.path in self._unlisted:
+                log.info("%s is gone from the tablet; no longer tracked", item.name)
+                item.gone = True
+            self._unlisted.add(item.path)
+        else:
+            self._unlisted.discard(item.path)
+            if needs_check(item, listed[item.name], now):
+                observe(item, self.cloud.modified(item.name), now)
+                if is_done(item, now):
+                    self._bake(item, now)
 
     def _attempt(self, item: Item, now: datetime, step) -> None:
         try:
             step(item, now)
         except Exception as error:
-            if not Path(item.path).exists():
-                log.info("%s is gone from the folder; no longer tracked", Path(item.path).name)
-                item.gone = True
-            else:
-                item.failures += 1
-                item.retry_at = now + min(LONGEST_RETRY, timedelta(minutes=2 ** (item.failures - 1)))
-                log.warning("%s failed (%s), retrying at %s", Path(item.path).name, error, item.retry_at)
+            item.failures += 1
+            item.retry_at = now + timedelta(minutes=min(2 ** (item.failures - 1), LONGEST_RETRY_MINUTES))
+            log.warning("%s failed (%s), retrying at %s", Path(item.path).name, error, item.retry_at)
+            if isinstance(error, Unbakeable):
+                self._alert_once(f"unbakeable:{item.path}", now, f"{item.name} {error}")
+            elif isinstance(error, rmcloud.RmapiError):
+                self._cloud_failed(error, now)
         else:
             item.failures, item.retry_at = 0, None
         self.store.save(item)
@@ -147,29 +157,71 @@ class Pipeline:
             self.staging.mkdir(parents=True, exist_ok=True)
             staged = self.staging / path.name
             save(marked, staged, like=original)
-            pdf = Path(work) / f"{item.name}.pdf"
-            write_pdf(marked, pdf)
-            self.cloud.replace(rmdoc, pdf)
-        item.staged = str(staged)
-        self.store.save(item)
+            write_pdf(marked, _staged_pdf(staged))
+            item.staged = str(staged)
+            self.store.save(item)
+            self.cloud.replace(rmdoc, _staged_pdf(staged))
         item.baseline = item.seen = self.cloud.modified(item.name)
         item.seen_at = now
-        self._swap(item)
+        self._swap(item, now)
 
-    def _swap(self, item: Item) -> None:
-        """The tablet copy is already baked, so a retry swaps in the staged file and never composes again."""
+    def _resume(self, item: Item, listed: dict[str, datetime], now: datetime) -> None:
+        """A bake cut short after staging: the tablet copy tells whether its replace landed."""
+        staged = Path(item.staged)
+        if item.name in listed and staged.exists():
+            with tempfile.TemporaryDirectory() as work:
+                rmdoc = self.cloud.get(item.name, Path(work))
+                if _document_pdf(rmdoc) != _staged_pdf(staged).read_bytes():
+                    log.info("%s still holds its strokes; baking it again", item.name)
+                    item.staged = None
+                    return
+                drawn_since = _has_strokes(rmdoc)
+            item.seen, item.seen_at = self.cloud.modified(item.name), now
+            if not drawn_since:
+                item.baseline = item.seen
+        self._swap(item, now)
+
+    def _swap(self, item: Item, now: datetime) -> None:
         path, staged = Path(item.path), Path(item.staged)
         if staged.exists():
             replace_keeping_metadata(staged, path)
-            log.info("marked up %s", path.name)
-        else:
-            log.info("%s was already swapped in", path.name)
-        item.staged = None
-        item.digest = _digest(path)
+        elif _digest(path) == item.digest:
+            item.staged = None
+            log.warning("the marked-up %s was lost before it was swapped in", staged.name)
+            self._alert_once(f"lost:{item.path}", now, f"{staged.name}: the markup is only on the tablet now")
+            return
+        _staged_pdf(staged).unlink(missing_ok=True)
+        item.staged, item.digest = None, _digest(path)
+        log.info("marked up %s", path.name)
+        self.alert(f"{path.name} is marked up", open_path=path)
+
+    def _cloud_failed(self, error: Exception, now: datetime) -> None:
+        if SIGN_IN_FAILURE.search(str(error)):
+            self._alert_once("sign-in", now, "reMarkable sign-in failed; pair rmapi again", every=SIGN_IN_REMINDER)
+
+    def _alert_once(self, key: str, now: datetime, message: str, every: timedelta | None = None) -> None:
+        last = self._alerted.get(key)
+        if last is None or (every and now - last >= every):
+            self._alerted[key] = now
+            self.alert(message)
 
 
 def _due(item: Item, now: datetime) -> bool:
     return item.retry_at is None or now >= item.retry_at
+
+
+def _staged_pdf(staged: Path) -> Path:
+    return staged.with_name(f"{staged.name}.pdf")
+
+
+def _document_pdf(rmdoc: Path) -> bytes:
+    with zipfile.ZipFile(rmdoc) as archive:
+        return archive.read(next(name for name in archive.namelist() if name.endswith(".pdf")))
+
+
+def _has_strokes(rmdoc: Path) -> bool:
+    with zipfile.ZipFile(rmdoc) as archive:
+        return any(name.endswith(".rm") for name in archive.namelist())
 
 
 def _digest(path: Path) -> str:

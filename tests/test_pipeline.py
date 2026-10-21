@@ -8,6 +8,7 @@ import pytest
 from PIL import Image, ImageChops
 
 from screen_markup import files, pipeline as pipeline_module, rmcloud
+from pages import with_unknown_block
 from screen_markup.compose import compose
 from screen_markup.pipeline import POLL_WHILE_ACTIVE, Pipeline
 from screen_markup.store import Store
@@ -23,13 +24,14 @@ class FakeCloud:
     def __init__(self):
         self.docs: dict[str, dict] = {}
         self.clock = T0
-        self.puts = self.gets = self.listings = 0
-        self.offline = self.put_lands_then_fails = self.replace_fails = False
+        self.puts = self.gets = self.listings = self.replaces = 0
+        self.outage = None
+        self.put_lands_then_fails = self.replace_fails = self.replace_lands_then_fails = False
         self.stat_failures = 0
 
     def _check(self):
-        if self.offline:
-            raise rmcloud.RmapiError("offline")
+        if self.outage:
+            raise rmcloud.RmapiError(self.outage)
 
     def listing(self):
         self._check()
@@ -67,7 +69,10 @@ class FakeCloud:
         self._check()
         if self.replace_fails:
             raise rmcloud.RmapiError("replace failed")
+        self.replaces += 1
         self.docs[rmdoc.stem].update(modified=self.clock, strokes=None, pdf=pdf.read_bytes())
+        if self.replace_lands_then_fails:
+            raise rmcloud.RmapiError("timed out")
 
     def draw(self, name, at, strokes=STROKES, pages=1):
         self.docs[name].update(modified=at, strokes=strokes, pages=pages)
@@ -93,14 +98,24 @@ def cloud():
 
 
 @pytest.fixture
-def pipeline(folder, store, cloud, tmp_path):
-    return Pipeline(folder, store, tmp_path / "staging", cloud)
+def alerts():
+    return []
+
+
+@pytest.fixture
+def pipeline(folder, store, cloud, tmp_path, alerts):
+    return Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda message, open_path=None: alerts.append(message))
 
 
 def screenshot(folder: Path, name: str) -> Path:
     path = folder / f"{name}.png"
     Image.new("RGBA", (1179, 2556), (255, 255, 255, 255)).save(path, dpi=(144, 144))
     return path
+
+
+def scan(pipeline: Pipeline) -> None:
+    for path in pipeline.folder.iterdir():
+        pipeline.offer(path)
 
 
 def run(pipeline: Pipeline, start: datetime, seconds: int) -> datetime:
@@ -130,8 +145,8 @@ def test_a_new_screenshot_is_sent_once_even_across_a_restart(folder, store, clou
     path, now = sent(pipeline, folder)
     pipeline.offer(path)
 
-    restarted = Pipeline(folder, store, tmp_path / "staging", cloud)
-    restarted.scan()
+    restarted = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    scan(restarted)
     run(restarted, now, 3)
 
     assert list(cloud.docs) == ["shot"]
@@ -151,15 +166,15 @@ def test_screenshots_from_before_the_first_run_stay_put_and_later_ones_go(tmp_pa
     screenshot(folder, "old")
     store = Store(tmp_path / "fresh.sqlite")
     store.install(datetime.now(timezone.utc) + timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud)
-    pipeline.scan()
+    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    scan(pipeline)
     run(pipeline, T0, 3)
 
     assert cloud.docs == {}
 
     store = Store(tmp_path / "later.sqlite")
     store.install(datetime.now(timezone.utc) - timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud)
+    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
     pipeline.offer(screenshot(folder, "new"))
     run(pipeline, T0, 3)
 
@@ -216,10 +231,9 @@ def test_a_document_deleted_on_the_tablet_is_never_sent_again(folder, store, clo
     path, now = sent(pipeline, folder)
 
     del cloud.docs["shot"]
-    now = run(pipeline, now + timedelta(minutes=2), 1)
-    restarted = Pipeline(folder, store, tmp_path / "staging", cloud)
-    restarted.scan()
-    restarted.offer(path)
+    now = run(pipeline, now + timedelta(minutes=2), 2 * 60)
+    restarted = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    scan(restarted)
     run(restarted, now, 3)
 
     assert cloud.docs == {}
@@ -267,13 +281,13 @@ def test_an_upload_that_landed_despite_an_error_is_adopted(folder, store, cloud,
 
 def test_a_cloud_outage_keeps_the_screenshot_for_a_retry(folder, store, cloud, pipeline):
     pipeline.offer(screenshot(folder, "shot"))
-    cloud.offline = True
+    cloud.outage = "offline"
     now = run(pipeline, T0, 3)
 
     assert cloud.docs == {}
     assert store.items()[0].retry_at is not None
 
-    cloud.offline = False
+    cloud.outage = None
     run(pipeline, now, 60)
 
     assert list(cloud.docs) == ["shot"]
@@ -310,12 +324,11 @@ def test_a_failed_swap_is_retried_alone(folder, store, cloud, pipeline, monkeypa
 
     assert path.read_bytes() == before
     assert cloud.docs["shot"]["strokes"] is None
-    gets = cloud.gets
 
     run(pipeline, now, 5 * 60)
 
     assert same_pixels(path, composed_once(before))
-    assert cloud.gets == gets
+    assert cloud.replaces == 1
     assert store.items()[0].staged is None
 
 
@@ -394,3 +407,147 @@ def test_a_stuck_document_does_not_keep_polling_fast(folder, store, cloud, pipel
     run(pipeline, now, 10 * 60)
 
     assert cloud.listings - listings <= 12
+
+
+def test_a_tablet_replace_that_landed_despite_an_error_still_marks_the_screenshot(folder, store, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    cloud.draw("shot", now + timedelta(seconds=30))
+    cloud.replace_lands_then_fails = True
+    now = run(pipeline, now + timedelta(seconds=30), 30)
+    cloud.replace_lands_then_fails = False
+
+    run(pipeline, now, 5 * 60)
+
+    assert same_pixels(path, composed_once(before))
+    assert cloud.replaces == 1
+    assert store.items()[0].staged is None
+
+
+def test_a_lost_staged_file_is_reported_not_passed_off_as_done(folder, store, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+    item = store.items()[0]
+    item.staged = str(pipeline.staging / "shot.png")
+    store.save(item)
+
+    run(pipeline, now + timedelta(minutes=2), 15)
+
+    assert store.items()[0].staged is None
+    assert any("only on the tablet" in alert for alert in alerts)
+
+
+def test_a_screenshot_missing_for_a_while_is_paused_not_dropped(folder, store, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    evicted = path.rename(folder.parent / "evicted.png")
+    cloud.draw("shot", now + timedelta(seconds=30))
+    now = run(pipeline, now + timedelta(seconds=30), 60)
+
+    assert not store.items()[0].gone
+
+    evicted.rename(path)
+    run(pipeline, now, 5 * 60)
+
+    assert same_pixels(path, composed_once(before))
+
+
+def test_one_listing_without_the_document_is_not_enough_to_drop_it(folder, store, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    document = cloud.docs.pop("shot")
+    now = run(pipeline, now + timedelta(minutes=2), 1)
+    cloud.docs["shot"] = document
+
+    run(pipeline, now, 2 * 60)
+
+    assert not store.items()[0].gone
+
+
+def test_added_pages_and_a_lost_sign_in_are_announced_once(folder, store, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+    cloud.draw("shot", now + timedelta(seconds=30), pages=2)
+    now = run(pipeline, now + timedelta(seconds=30), 60 * 60)
+    cloud.outage = "failed to refresh token"
+    run(pipeline, now, 60 * 60)
+
+    assert sum("added pages" in alert for alert in alerts) == 1
+    assert sum("sign-in" in alert for alert in alerts) == 1
+
+
+def test_a_finished_markup_is_announced(folder, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+
+    cloud.draw("shot", now + timedelta(seconds=30))
+    run(pipeline, now + timedelta(seconds=30), 60)
+
+    assert alerts == ["shot.png is marked up"]
+
+
+def test_ink_the_reader_cannot_parse_stays_on_the_tablet_and_is_announced(folder, cloud, pipeline, alerts):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    unreadable = with_unknown_block(STROKES)
+
+    cloud.draw("shot", now + timedelta(seconds=30), strokes=unreadable)
+    run(pipeline, now + timedelta(seconds=30), 5 * 60)
+
+    assert path.read_bytes() == before
+    assert cloud.docs["shot"]["strokes"] == unreadable
+    assert alerts == ["shot has ink this version cannot read"]
+
+
+def test_a_baked_document_deleted_before_the_swap_still_marks_the_screenshot(folder, store, cloud, pipeline, monkeypatch):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    cloud.draw("shot", now + timedelta(seconds=30))
+    swap = pipeline_module.replace_keeping_metadata
+
+    def fail_once(new, target):
+        monkeypatch.setattr(pipeline_module, "replace_keeping_metadata", swap)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pipeline_module, "replace_keeping_metadata", fail_once)
+    now = run(pipeline, now + timedelta(seconds=30), 30)
+    del cloud.docs["shot"]
+    run(pipeline, now, 5 * 60)
+
+    assert same_pixels(path, composed_once(before))
+    assert not list(pipeline.staging.iterdir())
+
+
+def test_strokes_drawn_after_a_landed_replace_are_baked_on_top(folder, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    cloud.draw("shot", now + timedelta(seconds=30))
+    cloud.replace_lands_then_fails = True
+    now = run(pipeline, now + timedelta(seconds=30), 30)
+    cloud.replace_lands_then_fails = False
+
+    cloud.draw("shot", now + timedelta(seconds=5))
+    run(pipeline, now + timedelta(seconds=5), 5 * 60)
+
+    assert same_pixels(path, compose(composed_once(before), read_page(STROKES)))
+
+
+def test_a_new_screenshot_identical_to_one_deleted_on_the_tablet_is_sent(folder, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    del cloud.docs["shot"]
+    now = run(pipeline, now + timedelta(minutes=2), 2 * 60)
+    path.unlink()
+
+    pipeline.offer(screenshot(folder, "again"))
+    run(pipeline, now, 3)
+
+    assert list(cloud.docs) == ["again"]
+
+
+def test_a_day_of_failures_keeps_retrying_every_half_hour(folder, store, cloud, pipeline):
+    pipeline.offer(screenshot(folder, "shot"))
+    cloud.outage = "offline"
+    now = run(pipeline, T0, 3)
+    item = store.items()[0]
+    item.failures, item.retry_at = 60, None
+    store.save(item)
+
+    now = run(pipeline, now, 1)
+
+    assert store.items()[0].retry_at == now + timedelta(minutes=30)

@@ -19,7 +19,7 @@ class RmapiError(RuntimeError):
 def _run(*args: str, cwd: Path | None = None) -> str:
     try:
         result = subprocess.run(
-            [RMAPI, *args], cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+            [RMAPI, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RmapiError(f"rmapi {args[0]}: {error}") from error

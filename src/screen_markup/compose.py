@@ -30,7 +30,10 @@ def compose(image: Image.Image, strokes: list[Stroke]) -> Image.Image:
 
 
 def save(image: Image.Image, path: Path, like: Image.Image) -> None:
-    image.save(path, **{key: like.info[key] for key in ("dpi", "icc_profile") if key in like.info})
+    options = {key: like.info[key] for key in ("dpi", "icc_profile") if key in like.info}
+    if like.format == "JPEG":
+        options.update(quality=95, subsampling=0)
+    image.save(path, **options)
 
 
 def _render(size: tuple[int, int], strokes: list[Stroke]) -> Image.Image:

@@ -1,3 +1,4 @@
+import os
 import zipfile
 from datetime import datetime
 
@@ -42,3 +43,21 @@ def test_the_listing_reads_local_minutes_and_skips_folders():
 def test_an_unrecognised_listing_line_is_an_error_not_an_empty_folder():
     with pytest.raises(rmcloud.RmapiError):
         rmcloud.parse_listing("Oct 21 2026  19:48  shot\n2026-10-21 19:48 shot two\n")
+
+
+def test_rmapi_asking_for_a_pairing_code_fails_at_once_instead_of_waiting(tmp_path, monkeypatch):
+    asks = tmp_path / "rmapi"
+    asks.write_text("#!/bin/sh\nread -r code && exit 0\nexit 1\n")
+    asks.chmod(0o755)
+    monkeypatch.setattr(rmcloud, "RMAPI", str(asks))
+    monkeypatch.setattr(rmcloud, "TIMEOUT_SECONDS", 3)
+    keyboard, typing = os.pipe()
+    terminal = os.dup(0)
+    os.dup2(keyboard, 0)
+    try:
+        with pytest.raises(rmcloud.RmapiError, match="ls failed"):
+            rmcloud.listing()
+    finally:
+        os.dup2(terminal, 0)
+        for fd in (keyboard, typing, terminal):
+            os.close(fd)

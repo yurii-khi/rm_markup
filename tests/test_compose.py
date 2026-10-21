@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 from rmscene import scene_items as si
 
 from screen_markup.compose import RM_UNITS_PER_INCH, compose, save, to_pixels
@@ -96,3 +96,16 @@ def test_highlighter_edges_over_transparent_pixels_keep_their_colour():
     assert edges
     for *rgb, _ in edges:
         assert rgb == pytest.approx([255, 237, 117], abs=2)
+
+
+def test_a_jpeg_screenshot_is_saved_without_visible_loss(tmp_path):
+    drawn = Image.new("RGB", (400, 200), "white")
+    for x in range(0, 400, 7):
+        ImageDraw.Draw(drawn).text((x, x * 3 % 180), "Ab", fill=(x * 5 % 256, 0, 255 - x % 256))
+    drawn.save(tmp_path / "shot.jpg", quality=95, subsampling=0)
+    original = Image.open(tmp_path / "shot.jpg")
+
+    save(compose(original, []), tmp_path / "saved.jpg", like=original)
+
+    difference = ImageChops.difference(original, Image.open(tmp_path / "saved.jpg"))
+    assert max(ImageStat.Stat(difference).mean) < 0.5

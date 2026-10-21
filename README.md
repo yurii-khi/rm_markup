@@ -4,7 +4,9 @@ Marks up Mac screenshots by hand on a reMarkable tablet. Each new screenshot goe
 one-page PDF; once it has been drawn on and closed, the strokes are baked into the original image
 at full resolution and the result replaces the screenshot.
 
-Work in progress: it runs in a terminal for now; starting at login comes next.
+It runs in the background from login, and notifies you when a screenshot is marked up or when it
+needs you. With [terminal-notifier](https://github.com/julienXX/terminal-notifier) installed and
+allowed to notify, clicking the notice opens the screenshot.
 
 ## Requirements
 
@@ -13,7 +15,26 @@ Work in progress: it runs in a terminal for now; starting at login comes next.
   `SCREEN_MARKUP_RMAPI`), already paired with the tablet's cloud account.
 - A folder named `screenshots` at the tablet's root. The tool reads and writes nothing else there.
 
+## Install
+
+From this checkout:
+
+```sh
+uv run screen-markup install --label com.example.screen-markup
+```
+
+This installs the tool with `uv tool install` and registers a LaunchAgent that starts at login and
+restarts if it stops. `uv run screen-markup uninstall` removes both; screenshots, their marked-up
+versions and the state stay. `uv run screen-markup status` shows whether it runs and what it is doing.
+Logs go to `~/Library/Logs/screen-markup.log`.
+
+macOS may ask whether screen-markup (it shows as Python) may access iCloud Drive. Until you allow
+it in System Settings → Privacy & Security → Files and Folders, the tool waits, logs the denial
+and notifies you once.
+
 ## Usage
+
+To run it in a terminal instead:
 
 ```sh
 uv run screen-markup run
@@ -23,8 +44,9 @@ This watches the macOS screenshot folder (`--folder` to override). Screenshots a
 first run stay put. Each new one goes to the tablet. When you close a document you drew on, the
 strokes are baked into the screenshot and into the tablet's copy, usually within half a minute
 (up to a minute and a half for a document untouched for 20 minutes). Drawing on the same document
-again adds to it. A document with added pages is left alone; once they are removed it is baked at
-the next retry, within half an hour. A document deleted on the tablet is never sent again. State lives in
+again adds to it. A document holding anything the tool cannot draw (added pages, typed text,
+or ink in a format it does not know) is left alone and announced; once that is removed it is
+baked at the next retry, within half an hour. A document deleted on the tablet is never sent again. State lives in
 `~/Library/Application Support/screen_markup/`.
 
 To compose a downloaded document by hand:

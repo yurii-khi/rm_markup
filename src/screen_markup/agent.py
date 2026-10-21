@@ -1,0 +1,101 @@
+import os
+import plistlib
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .service import LOG, STATE
+from .store import Item, Store
+
+DEFAULT_LABEL = "local.screen-markup"
+EPOCH = datetime.fromtimestamp(0, timezone.utc)
+AGENTS = Path.home() / "Library/LaunchAgents"
+SOURCE = Path(__file__).resolve().parents[2]
+
+
+def install(label: str) -> None:
+    binary = _install_tool()
+    plist = AGENTS / f"{label}.plist"
+    AGENTS.mkdir(parents=True, exist_ok=True)
+    plist.write_bytes(
+        plistlib.dumps(
+            {
+                "Label": label,
+                "ProgramArguments": [str(binary), "run"],
+                "RunAtLoad": True,
+                "KeepAlive": True,
+                "ThrottleInterval": 30,
+                "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+                "StandardOutPath": str(LOG.with_suffix(".launchd.log")),
+                "StandardErrorPath": str(LOG.with_suffix(".launchd.log")),
+            }
+        )
+    )
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / "label").write_text(label)
+    _launchctl("bootout", f"{_domain()}/{label}", check=False)
+    _launchctl("bootstrap", _domain(), str(plist))
+    print(f"installed {label}; it starts at login and restarts if it stops")
+
+
+def uninstall() -> None:
+    label = _label()
+    _launchctl("bootout", f"{_domain()}/{label}", check=False)
+    (AGENTS / f"{label}.plist").unlink(missing_ok=True)
+    (STATE / "label").unlink(missing_ok=True)
+    subprocess.run(["uv", "tool", "uninstall", "screen-markup"], capture_output=True)
+    print(f"uninstalled {label}; screenshots, their marked-up versions and the state in {STATE} stay")
+
+
+def status() -> None:
+    label = _label()
+    agent = _launchctl("print", f"{_domain()}/{label}", check=False)
+    pid = re.search(r"\bpid = (\d+)", agent.stdout)
+    print(f"{label}: " + (f"running (pid {pid[1]})" if pid else "not running" if agent.returncode == 0 else "not installed"))
+    database = STATE / "state.sqlite"
+    if not database.exists():
+        return
+    items = sorted(Store(database).items(), key=lambda item: item.seen_at or item.sent_at or EPOCH)
+    active = [item for item in items if not item.gone]
+    print(f"{len(active)} screenshots tracked, {len(items) - len(active)} deleted on the tablet")
+    for item in active[-20:]:
+        print(f"  {Path(item.path).name}: {_stage(item)}")
+
+
+def _stage(item: Item) -> str:
+    if item.retry_at:
+        return f"failed {item.failures}×, retrying at {item.retry_at.astimezone():%H:%M}"
+    if item.baseline is None:
+        return "sending to the tablet"
+    if item.staged:
+        return "marked up, swapping in"
+    if item.seen != item.baseline:
+        return "drawn on, waiting for it to settle"
+    return "on the tablet"
+
+
+def _install_tool() -> Path:
+    if (SOURCE / "pyproject.toml").exists():
+        subprocess.run(["uv", "tool", "install", "--force", "--reinstall", str(SOURCE)], check=True)
+    bin_dir = subprocess.run(["uv", "tool", "dir", "--bin"], capture_output=True, text=True, check=True).stdout.strip()
+    binary = Path(bin_dir) / "screen-markup"
+    if not binary.exists():
+        raise SystemExit(f"no screen-markup at {binary}; run this from the source checkout")
+    return binary
+
+
+def _label() -> str:
+    path = STATE / "label"
+    return path.read_text().strip() if path.exists() else DEFAULT_LABEL
+
+
+def _domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def _launchctl(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(["launchctl", *args], capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise SystemExit(f"launchctl {args[0]} failed: {result.stderr.strip()}")
+    return result
