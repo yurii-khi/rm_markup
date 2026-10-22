@@ -5,6 +5,9 @@ from pathlib import Path
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 COPYFILE_ACL_STAT_XATTR = 1 | 2 | 4
 ATTR_CMN_ADDEDTIME = 0x10000000
+IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3
+IOPOL_SCOPE_PROCESS = 0
+IOPOL_MATERIALIZE_DATALESS_FILES_ON = 2
 _system = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
 
 
@@ -44,6 +47,16 @@ def replace_keeping_metadata(new: Path, path: Path) -> None:
     os.utime(path, (before.st_birthtime, before.st_birthtime))  # an mtime before the birth time moves it back
     os.utime(path, (before.st_atime, before.st_mtime))
     _set_added_time(path, added)
+
+
+def download_icloud_placeholders_on_read() -> None:
+    """A launchd process otherwise gets EDEADLK reading a file iCloud holds only as a placeholder."""
+    _check(
+        _system.setiopolicy_np(
+            IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_ON
+        ),
+        Path("."),
+    )
 
 
 def _added_time(path: Path) -> _Timespec:

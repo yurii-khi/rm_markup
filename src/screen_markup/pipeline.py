@@ -59,8 +59,12 @@ class Pipeline:
         for path, size in list(self._sizes.items()):
             current = path.stat().st_size if path.exists() else 0
             if current and current == size:
+                try:
+                    self._arrive(path)
+                except OSError as error:
+                    log.warning("cannot read %s yet, retrying: %s", path.name, error)
+                    continue
                 del self._sizes[path]
-                self._arrive(path)
             elif current:
                 self._sizes[path] = current
             else:

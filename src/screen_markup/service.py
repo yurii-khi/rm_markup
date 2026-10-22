@@ -14,6 +14,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from . import notify
+from .files import download_icloud_placeholders_on_read
 from .pipeline import Pipeline
 from .store import Store
 
@@ -52,6 +53,7 @@ class _Arrivals(FileSystemEventHandler):
 
 
 def run(folder: Path) -> None:
+    download_icloud_placeholders_on_read()
     _wait_for_access(folder)
     lock = _single_instance()
     store = Store(STATE / "state.sqlite")

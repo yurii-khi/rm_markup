@@ -1,6 +1,14 @@
+import ctypes
+
 import pytest
 
 from screen_markup import service
+
+IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3
+IOPOL_SCOPE_PROCESS = 0
+IOPOL_MATERIALIZE_DATALESS_FILES_OFF = 1
+IOPOL_MATERIALIZE_DATALESS_FILES_ON = 2
+system = ctypes.CDLL("/usr/lib/libSystem.dylib")
 
 
 class Stopped(Exception):
@@ -46,3 +54,16 @@ def test_a_missing_screenshot_folder_is_waited_for_and_announced(tmp_path, monke
         service._wait_for_access(tmp_path / "missing")
 
     assert notices == [f"Cannot read the screenshots folder {tmp_path / 'missing'}"]
+
+
+def test_the_service_downloads_icloud_placeholders_it_reads(tmp_path, monkeypatch):
+    policy = (IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS)
+    previous = system.getiopolicy_np(*policy)
+    system.setiopolicy_np(*policy, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+    monkeypatch.setattr(service, "_wait_for_access", stop)
+    try:
+        with pytest.raises(Stopped):
+            service.run(tmp_path)
+        assert system.getiopolicy_np(*policy) == IOPOL_MATERIALIZE_DATALESS_FILES_ON
+    finally:
+        system.setiopolicy_np(*policy, previous)

@@ -1,3 +1,4 @@
+import errno
 import io
 import json
 import zipfile
@@ -582,3 +583,17 @@ def test_a_screenshot_deleted_on_the_mac_pauses_without_downloading(folder, clou
     run(pipeline, now + timedelta(seconds=30), 60 * 60)
 
     assert cloud.gets == 0
+
+
+def test_a_screenshot_that_cannot_be_read_yet_is_retried(folder, cloud, pipeline, monkeypatch):
+    digest = pipeline_module._digest
+
+    def placeholder_once(path):
+        monkeypatch.setattr(pipeline_module, "_digest", digest)
+        raise OSError(errno.EDEADLK, "Resource deadlock avoided")
+
+    monkeypatch.setattr(pipeline_module, "_digest", placeholder_once)
+    pipeline.offer(screenshot(folder, "shot"))
+    run(pipeline, T0, 5)
+
+    assert list(cloud.docs) == ["shot"]
