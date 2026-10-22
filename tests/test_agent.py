@@ -1,7 +1,9 @@
 import os
 import plistlib
 import subprocess
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -9,12 +11,42 @@ from screen_markup import agent, rmcloud
 from screen_markup.store import Item, Store
 
 
-def test_install_registers_a_login_agent_that_restarts_and_finds_rmapi(tmp_path, monkeypatch):
-    calls = []
+class Launchd:
+    """Takes `lingers` print calls after a bootout before the agent is really gone, as launchd does."""
+
+    def __init__(self, lingers=0):
+        self.calls, self.loaded, self.lingering, self.lingers = [], set(), {}, lingers
+
+    def __call__(self, verb, *args, check=True):
+        self.calls.append((verb, *args))
+        if verb == "bootstrap":
+            target = f"{args[0]}/{Path(args[1]).stem}"
+            if target in self.loaded:
+                raise SystemExit("launchctl bootstrap failed: Bootstrap failed: 5: Input/output error")
+            self.loaded.add(target)
+        elif verb == "bootout":
+            self.lingering[args[0]] = self.lingers
+            if not self.lingers:
+                self.loaded.discard(args[0])
+        elif verb == "print" and self.lingering.get(args[0]):
+            self.lingering[args[0]] -= 1
+            if not self.lingering[args[0]]:
+                self.loaded.discard(args[0])
+        return subprocess.CompletedProcess(args, 0 if args and args[0] in self.loaded else 113, "", "")
+
+
+@pytest.fixture
+def launchd(tmp_path, monkeypatch):
+    fake = Launchd(lingers=3)
     monkeypatch.setattr(agent, "AGENTS", tmp_path / "LaunchAgents")
     monkeypatch.setattr(agent, "STATE", tmp_path / "state")
     monkeypatch.setattr(agent, "_install_tool", lambda: tmp_path / "bin/screen-markup")
-    monkeypatch.setattr(agent, "_launchctl", lambda *args, check=True: calls.append(args))
+    monkeypatch.setattr(agent, "_launchctl", fake)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    return fake
+
+
+def test_install_registers_a_login_agent_that_restarts_and_finds_rmapi(tmp_path, monkeypatch, launchd):
     monkeypatch.setattr(rmcloud, "RMAPI", "/opt/tools/rmapi")
 
     agent.install("com.example.screen-markup")
@@ -23,7 +55,7 @@ def test_install_registers_a_login_agent_that_restarts_and_finds_rmapi(tmp_path,
     assert plist["ProgramArguments"] == [str(tmp_path / "bin/screen-markup"), "run"]
     assert plist["RunAtLoad"] and plist["KeepAlive"]
     assert plist["EnvironmentVariables"]["SCREEN_MARKUP_RMAPI"] == "/opt/tools/rmapi"
-    assert calls[-1][0] == "bootstrap"
+    assert f"gui/{os.getuid()}/com.example.screen-markup" in launchd.loaded
     assert (tmp_path / "state/label").read_text() == "com.example.screen-markup"
 
 
@@ -39,17 +71,12 @@ def test_status_lists_a_screenshot_that_was_never_sent(tmp_path, monkeypatch, ca
     assert "waiting.png: sending to the tablet" in capsys.readouterr().out
 
 
-def test_installing_under_a_new_label_unloads_the_old_agent(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(agent, "AGENTS", tmp_path / "LaunchAgents")
-    monkeypatch.setattr(agent, "STATE", tmp_path / "state")
-    monkeypatch.setattr(agent, "_install_tool", lambda: tmp_path / "bin/screen-markup")
-    monkeypatch.setattr(agent, "_launchctl", lambda *args, check=True: calls.append(args))
+def test_installing_under_a_new_label_unloads_the_old_agent(tmp_path, launchd):
     agent.install("com.example.old")
 
     agent.install("com.example.new")
 
-    assert ("bootout", f"gui/{os.getuid()}/com.example.old") in calls
+    assert launchd.loaded == {f"gui/{os.getuid()}/com.example.new"}
     assert sorted(path.name for path in (tmp_path / "LaunchAgents").iterdir()) == ["com.example.new.plist"]
 
 
@@ -63,3 +90,11 @@ def test_a_failed_tool_uninstall_is_reported(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit, match="uv: not found"):
         agent.uninstall()
+
+
+def test_reinstalling_waits_for_launchd_to_unload_the_running_agent(launchd):
+    agent.install("com.example.screen-markup")
+
+    agent.install("com.example.screen-markup")
+
+    assert launchd.loaded == {f"gui/{os.getuid()}/com.example.screen-markup"}

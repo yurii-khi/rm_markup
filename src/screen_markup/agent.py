@@ -2,6 +2,7 @@ import os
 import plistlib
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,13 +14,14 @@ DEFAULT_LABEL = "local.screen-markup"
 EPOCH = datetime.fromtimestamp(0, timezone.utc)
 AGENTS = Path.home() / "Library/LaunchAgents"
 SOURCE = Path(__file__).resolve().parents[2]
+UNLOAD_SECONDS = 10
 
 
 def install(label: str) -> None:
     binary = _install_tool()
     previous = _label()
     if previous != label:
-        _launchctl("bootout", f"{_domain()}/{previous}", check=False)
+        _unload(previous)
         (AGENTS / f"{previous}.plist").unlink(missing_ok=True)
     plist = AGENTS / f"{label}.plist"
     AGENTS.mkdir(parents=True, exist_ok=True)
@@ -42,7 +44,7 @@ def install(label: str) -> None:
     )
     STATE.mkdir(parents=True, exist_ok=True)
     (STATE / "label").write_text(label)
-    _launchctl("bootout", f"{_domain()}/{label}", check=False)
+    _unload(label)
     _launchctl("bootstrap", _domain(), str(plist))
     print(f"installed {label}; it starts at login and restarts if it stops")
 
@@ -93,6 +95,17 @@ def _install_tool() -> Path:
     if not binary.exists():
         raise SystemExit(f"no screen-markup at {binary}; run this from the source checkout")
     return binary
+
+
+def _unload(label: str) -> None:
+    """launchd finishes a bootout after the command returns; a bootstrap before then fails with EIO."""
+    target = f"{_domain()}/{label}"
+    _launchctl("bootout", target, check=False)
+    deadline = time.monotonic() + UNLOAD_SECONDS
+    while _launchctl("print", target, check=False).returncode == 0:
+        if time.monotonic() > deadline:
+            raise SystemExit(f"{label} is still loaded {UNLOAD_SECONDS} s after launchctl bootout")
+        time.sleep(0.2)
 
 
 def _label() -> str:
