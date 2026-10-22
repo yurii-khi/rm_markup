@@ -44,10 +44,6 @@ class Store:
         row = self._db.execute(f"select {', '.join(COLUMNS)} from items where path = ?", (path,)).fetchone()
         return self._item(row) if row else None
 
-    def by_digest(self, digest: str) -> list[Item]:
-        rows = self._db.execute(f"select {', '.join(COLUMNS)} from items where digest = ?", (digest,))
-        return [self._item(row) for row in rows]
-
     def save(self, item: Item, previous_path: str | None = None) -> None:
         if previous_path:
             self._db.execute("delete from items where path = ?", (previous_path,))

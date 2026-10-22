@@ -1,10 +1,12 @@
 import ctypes
 import os
+import re
 from pathlib import Path
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 COPYFILE_ACL_STAT_XATTR = 1 | 2 | 4
 ATTR_CMN_ADDEDTIME = 0x10000000
+SF_DATALESS = 0x40000000
 IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3
 IOPOL_SCOPE_PROCESS = 0
 IOPOL_MATERIALIZE_DATALESS_FILES_ON = 2
@@ -34,6 +36,14 @@ def is_screenshot(path: Path, folder: Path) -> bool:
         and path.suffix.lower() in IMAGE_SUFFIXES
         and path.is_file()
     )
+
+
+def is_icloud_placeholder(path: Path) -> bool:
+    return bool(path.stat().st_flags & SF_DATALESS)
+
+
+def has_prefix(path: Path, prefix: str) -> bool:
+    return re.match(rf"{re.escape(prefix)}(?![A-Za-z0-9])", path.name) is not None
 
 
 def replace_keeping_metadata(new: Path, path: Path) -> None:

@@ -52,18 +52,18 @@ class _Arrivals(FileSystemEventHandler):
         self.arrivals.put(Path(event.dest_path))
 
 
-def run(folder: Path) -> None:
+def run(folder: Path, prefix: str) -> None:
     download_icloud_placeholders_on_read()
     _wait_for_access(folder)
     lock = _single_instance()
     store = Store(STATE / "state.sqlite")
     store.install(datetime.now().astimezone())
-    pipeline = Pipeline(folder, store, STATE / "staging")
+    pipeline = Pipeline(folder, store, STATE / "staging", prefix)
     arrivals = queue.Queue()
     observer = Observer()
     observer.schedule(_Arrivals(arrivals), str(folder))
     observer.start()
-    log.info("watching %s", folder)
+    log.info("watching %s for screenshots named %s", folder, prefix)
     for path in folder.iterdir():
         arrivals.put(path)
     while True:

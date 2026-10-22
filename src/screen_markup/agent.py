@@ -1,3 +1,4 @@
+import json
 import os
 import plistlib
 import re
@@ -15,10 +16,12 @@ EPOCH = datetime.fromtimestamp(0, timezone.utc)
 AGENTS = Path.home() / "Library/LaunchAgents"
 SOURCE = Path(__file__).resolve().parents[2]
 UNLOAD_SECONDS = 10
+SCREENCAPTURE = "com.apple.screencapture"
 
 
-def install(label: str) -> None:
+def install(label: str, prefix: str) -> None:
     binary = _install_tool()
+    _name_screenshots(prefix)
     previous = _label()
     if previous != label:
         _unload(previous)
@@ -29,7 +32,7 @@ def install(label: str) -> None:
         plistlib.dumps(
             {
                 "Label": label,
-                "ProgramArguments": [str(binary), "run"],
+                "ProgramArguments": [str(binary), "run", "--prefix", prefix],
                 "RunAtLoad": True,
                 "KeepAlive": True,
                 "ThrottleInterval": 30,
@@ -42,7 +45,6 @@ def install(label: str) -> None:
             }
         )
     )
-    STATE.mkdir(parents=True, exist_ok=True)
     (STATE / "label").write_text(label)
     _unload(label)
     _launchctl("bootstrap", _domain(), str(plist))
@@ -54,6 +56,7 @@ def uninstall() -> None:
     _launchctl("bootout", f"{_domain()}/{label}", check=False)
     (AGENTS / f"{label}.plist").unlink(missing_ok=True)
     (STATE / "label").unlink(missing_ok=True)
+    _restore_screenshot_name()
     tool = subprocess.run(["uv", "tool", "uninstall", "screen-markup"], capture_output=True, text=True)
     if tool.returncode != 0:
         raise SystemExit(f"unloaded {label}, but uv tool uninstall failed: {tool.stderr.strip()}")
@@ -106,6 +109,31 @@ def _unload(label: str) -> None:
         if time.monotonic() > deadline:
             raise SystemExit(f"{label} is still loaded {UNLOAD_SECONDS} s after launchctl bootout")
         time.sleep(0.2)
+
+
+def _name_screenshots(prefix: str) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    original = STATE / "screenshot-name.json"
+    if not original.exists():
+        before = _defaults("read", SCREENCAPTURE, "name")
+        original.write_text(json.dumps(before.stdout.strip() if before.returncode == 0 else None))
+    _defaults("write", SCREENCAPTURE, "name", prefix)
+
+
+def _restore_screenshot_name() -> None:
+    original = STATE / "screenshot-name.json"
+    if not original.exists():
+        return
+    name = json.loads(original.read_text())
+    if name is None:
+        _defaults("delete", SCREENCAPTURE, "name")
+    else:
+        _defaults("write", SCREENCAPTURE, "name", name)
+    original.unlink()
+
+
+def _defaults(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["defaults", *args], capture_output=True, text=True)
 
 
 def _label() -> str:

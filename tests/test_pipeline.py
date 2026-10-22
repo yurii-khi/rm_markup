@@ -19,6 +19,7 @@ from screen_markup.tracking import HOLD
 STROKES = (Path(__file__).parent / "fixtures/portrait-targets.rm").read_bytes()
 LONG_AGO = datetime(2000, 1, 1, tzinfo=timezone.utc)
 T0 = datetime(2026, 10, 21, 10, 0, 5, tzinfo=timezone.utc)
+PREFIX = "shot"
 
 
 class FakeCloud:
@@ -105,7 +106,7 @@ def alerts():
 
 @pytest.fixture
 def pipeline(folder, store, cloud, tmp_path, alerts):
-    return Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda message, open_path=None: alerts.append(message))
+    return Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda message, open_path=None: alerts.append(message))
 
 
 def screenshot(folder: Path, name: str) -> Path:
@@ -146,7 +147,7 @@ def test_a_new_screenshot_is_sent_once_even_across_a_restart(folder, store, clou
     path, now = sent(pipeline, folder)
     pipeline.offer(path)
 
-    restarted = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    restarted = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
     scan(restarted)
     run(restarted, now, 3)
 
@@ -164,10 +165,10 @@ def test_a_burst_becomes_one_document_each(folder, cloud, pipeline):
 
 
 def test_screenshots_from_before_the_first_run_stay_put_and_later_ones_go(tmp_path, folder, cloud):
-    screenshot(folder, "old")
+    screenshot(folder, "shot old")
     store = Store(tmp_path / "fresh.sqlite")
     store.install(datetime.now(timezone.utc) + timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    pipeline = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
     scan(pipeline)
     run(pipeline, T0, 3)
 
@@ -175,11 +176,11 @@ def test_screenshots_from_before_the_first_run_stay_put_and_later_ones_go(tmp_pa
 
     store = Store(tmp_path / "later.sqlite")
     store.install(datetime.now(timezone.utc) - timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
-    pipeline.offer(screenshot(folder, "new"))
+    pipeline = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    pipeline.offer(screenshot(folder, "shot new"))
     run(pipeline, T0, 3)
 
-    assert list(cloud.docs) == ["new"]
+    assert list(cloud.docs) == ["shot new"]
 
 
 def test_a_finished_markup_replaces_the_screenshot_and_the_tablet_copy(folder, cloud, pipeline):
@@ -233,7 +234,7 @@ def test_a_document_deleted_on_the_tablet_is_never_sent_again(folder, store, clo
 
     del cloud.docs["shot"]
     now = run(pipeline, now + timedelta(minutes=2), 2 * 60)
-    restarted = Pipeline(folder, store, tmp_path / "staging", cloud, alert=lambda *args, **kwargs: None)
+    restarted = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
     scan(restarted)
     run(restarted, now, 3)
 
@@ -362,8 +363,8 @@ def test_a_swap_that_failed_after_the_rename_is_not_repeated(folder, store, clou
 
 
 def test_identical_screenshots_keep_their_own_staged_files(folder, store, cloud, pipeline, monkeypatch):
-    first, now = sent(pipeline, folder, "first")
-    second = screenshot(folder, "second")
+    first, now = sent(pipeline, folder, "shot first")
+    second = screenshot(folder, "shot second")
     pipeline.offer(second)
     now = run(pipeline, now, 3)
     before = first.read_bytes()
@@ -377,8 +378,8 @@ def test_identical_screenshots_keep_their_own_staged_files(folder, store, cloud,
         swap(new, target)
 
     monkeypatch.setattr(pipeline_module, "replace_keeping_metadata", fail_first)
-    cloud.draw("first", now + timedelta(seconds=30))
-    cloud.draw("second", now + timedelta(seconds=30))
+    cloud.draw("shot first", now + timedelta(seconds=30))
+    cloud.draw("shot second", now + timedelta(seconds=30))
     run(pipeline, now + timedelta(seconds=30), 5 * 60)
 
     assert same_pixels(first, composed_once(before))
@@ -535,10 +536,10 @@ def test_a_new_screenshot_identical_to_one_deleted_on_the_tablet_is_sent(folder,
     now = run(pipeline, now + timedelta(minutes=2), 2 * 60)
     path.unlink()
 
-    pipeline.offer(screenshot(folder, "again"))
+    pipeline.offer(screenshot(folder, "shot again"))
     run(pipeline, now, 3)
 
-    assert list(cloud.docs) == ["again"]
+    assert list(cloud.docs) == ["shot again"]
 
 
 def test_a_day_of_failures_keeps_retrying_every_half_hour(folder, store, cloud, pipeline):
@@ -597,3 +598,56 @@ def test_a_screenshot_that_cannot_be_read_yet_is_retried(folder, cloud, pipeline
     run(pipeline, T0, 5)
 
     assert list(cloud.docs) == ["shot"]
+
+
+def test_only_screenshots_named_with_this_macs_prefix_are_sent(folder, cloud, pipeline, monkeypatch):
+    digest, read = pipeline_module._digest, []
+    monkeypatch.setattr(pipeline_module, "_digest", lambda arrival: read.append(arrival.name) or digest(arrival))
+    for name in ["shot 1", "shot_2", "other 3", "shots 4", "Screenshot 5"]:
+        pipeline.offer(screenshot(folder, name))
+
+    run(pipeline, T0, 3)
+
+    assert sorted(cloud.docs) == ["shot 1", "shot_2"]
+    assert sorted(read) == ["shot 1.png", "shot_2.png"]
+
+
+def test_a_screenshot_renamed_without_the_prefix_still_gets_its_markup(folder, store, cloud, pipeline):
+    path, now = sent(pipeline, folder)
+    before = path.read_bytes()
+    renamed = path.rename(folder / "login bug.png")
+
+    pipeline.offer(renamed)
+    now = run(pipeline, now, 3)
+    cloud.draw("shot", now + timedelta(minutes=1))
+    run(pipeline, now + timedelta(minutes=2), 60)
+
+    assert same_pixels(renamed, composed_once(before))
+
+
+def test_documents_tracked_before_the_prefix_are_still_baked(folder, store, cloud, tmp_path):
+    earlier = Pipeline(folder, store, tmp_path / "staging", "legacy", cloud, alert=lambda *args, **kwargs: None)
+    path = screenshot(folder, "legacy")
+    earlier.offer(path)
+    now = run(earlier, T0, 3)
+    before = path.read_bytes()
+
+    upgraded = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    cloud.draw("legacy", now + timedelta(minutes=1))
+    run(upgraded, now + timedelta(minutes=2), 60)
+
+    assert same_pixels(path, composed_once(before))
+
+
+def test_another_macs_placeholder_is_never_read_while_a_screenshot_is_missing(folder, cloud, pipeline, monkeypatch):
+    path, now = sent(pipeline, folder)
+    path.unlink()
+    placeholder = screenshot(folder, "other 2")
+    digest, read = pipeline_module._digest, []
+    monkeypatch.setattr(pipeline_module, "is_icloud_placeholder", lambda arrival: arrival == placeholder)
+    monkeypatch.setattr(pipeline_module, "_digest", lambda arrival: read.append(arrival) or digest(arrival))
+
+    pipeline.offer(placeholder)
+    run(pipeline, now, 3)
+
+    assert placeholder not in read

@@ -24,7 +24,9 @@ def main() -> None:
     targets.add_argument("output", type=Path, help="the .png; the .pdf goes beside it")
     watch = commands.add_parser("run", help="send new screenshots to the tablet and bake the markup back")
     watch.add_argument("--folder", type=Path, help="defaults to the macOS screenshot location")
+    watch.add_argument("--prefix", required=True, help="handle only screenshots whose name starts with this")
     setup = commands.add_parser("install", help="install the tool and start it at every login")
+    setup.add_argument("--prefix", required=True, help="this Mac's screenshot name, unique per Mac")
     setup.add_argument("--label", default=agent.DEFAULT_LABEL, help="the LaunchAgent's reverse-DNS label")
     commands.add_parser("uninstall", help="stop it and remove it; screenshots and state stay")
     commands.add_parser("status", help="show whether it runs and what it is doing")
@@ -32,9 +34,9 @@ def main() -> None:
 
     if args.command == "run":
         configure_logging()
-        run((args.folder or screenshots_folder()).resolve())
+        run((args.folder or screenshots_folder()).resolve(), args.prefix)
     elif args.command == "install":
-        agent.install(args.label)
+        agent.install(args.label, args.prefix)
     elif args.command == "uninstall":
         agent.uninstall()
     elif args.command == "status":

@@ -35,8 +35,28 @@ class Launchd:
         return subprocess.CompletedProcess(args, 0 if args and args[0] in self.loaded else 113, "", "")
 
 
+class Defaults:
+    def __init__(self):
+        self.values = {}
+
+    def __call__(self, verb, domain, key, *value):
+        if verb == "write":
+            self.values[key] = value[0]
+        elif verb == "delete":
+            self.values.pop(key, None)
+        found = key in self.values
+        return subprocess.CompletedProcess(verb, 0 if found or verb != "read" else 1, self.values.get(key, ""), "")
+
+
 @pytest.fixture
-def launchd(tmp_path, monkeypatch):
+def defaults(monkeypatch):
+    fake = Defaults()
+    monkeypatch.setattr(agent, "_defaults", fake)
+    return fake
+
+
+@pytest.fixture
+def launchd(tmp_path, monkeypatch, defaults):
     fake = Launchd(lingers=3)
     monkeypatch.setattr(agent, "AGENTS", tmp_path / "LaunchAgents")
     monkeypatch.setattr(agent, "STATE", tmp_path / "state")
@@ -49,10 +69,10 @@ def launchd(tmp_path, monkeypatch):
 def test_install_registers_a_login_agent_that_restarts_and_finds_rmapi(tmp_path, monkeypatch, launchd):
     monkeypatch.setattr(rmcloud, "RMAPI", "/opt/tools/rmapi")
 
-    agent.install("com.example.screen-markup")
+    agent.install("com.example.screen-markup", "mac1")
 
     plist = plistlib.loads((tmp_path / "LaunchAgents/com.example.screen-markup.plist").read_bytes())
-    assert plist["ProgramArguments"] == [str(tmp_path / "bin/screen-markup"), "run"]
+    assert plist["ProgramArguments"] == [str(tmp_path / "bin/screen-markup"), "run", "--prefix", "mac1"]
     assert plist["RunAtLoad"] and plist["KeepAlive"]
     assert plist["EnvironmentVariables"]["SCREEN_MARKUP_RMAPI"] == "/opt/tools/rmapi"
     assert f"gui/{os.getuid()}/com.example.screen-markup" in launchd.loaded
@@ -72,9 +92,9 @@ def test_status_lists_a_screenshot_that_was_never_sent(tmp_path, monkeypatch, ca
 
 
 def test_installing_under_a_new_label_unloads_the_old_agent(tmp_path, launchd):
-    agent.install("com.example.old")
+    agent.install("com.example.old", "mac1")
 
-    agent.install("com.example.new")
+    agent.install("com.example.new", "mac1")
 
     assert launchd.loaded == {f"gui/{os.getuid()}/com.example.new"}
     assert sorted(path.name for path in (tmp_path / "LaunchAgents").iterdir()) == ["com.example.new.plist"]
@@ -93,8 +113,23 @@ def test_a_failed_tool_uninstall_is_reported(tmp_path, monkeypatch):
 
 
 def test_reinstalling_waits_for_launchd_to_unload_the_running_agent(launchd):
-    agent.install("com.example.screen-markup")
+    agent.install("com.example.screen-markup", "mac1")
 
-    agent.install("com.example.screen-markup")
+    agent.install("com.example.screen-markup", "mac1")
 
     assert launchd.loaded == {f"gui/{os.getuid()}/com.example.screen-markup"}
+
+
+@pytest.mark.parametrize("before", [{}, {"name": "Shot"}])
+def test_install_names_screenshots_after_the_prefix_and_uninstall_puts_the_name_back(
+    launchd, defaults, monkeypatch, before
+):
+    defaults.values.update(before)
+    monkeypatch.setattr(agent.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "", ""))
+
+    agent.install("com.example.screen-markup", "mac1")
+    agent.install("com.example.screen-markup", "mac1")
+    assert defaults.values["name"] == "mac1"
+
+    agent.uninstall()
+    assert defaults.values == before

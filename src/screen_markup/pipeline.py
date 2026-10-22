@@ -10,7 +10,7 @@ from PIL import Image
 
 from . import notify, rmcloud
 from .compose import compose, save
-from .files import is_screenshot, replace_keeping_metadata
+from .files import has_prefix, is_icloud_placeholder, is_screenshot, replace_keeping_metadata
 from .page import write_pdf
 from .store import Item, Store
 from .strokes import Unbakeable, read_rmdoc
@@ -27,8 +27,9 @@ SIGN_IN_FAILURE = re.compile(r"token|auth|unauthori[sz]ed|regist", re.IGNORECASE
 
 
 class Pipeline:
-    def __init__(self, folder: Path, store: Store, staging: Path, cloud=rmcloud, alert=notify.send):
+    def __init__(self, folder: Path, store: Store, staging: Path, prefix: str, cloud=rmcloud, alert=notify.send):
         self.folder = folder
+        self.prefix = prefix
         self.store = store
         self.staging = staging
         self.cloud = cloud
@@ -71,15 +72,16 @@ class Pipeline:
                 del self._sizes[path]
 
     def _arrive(self, path: Path) -> None:
+        missing = [item for item in self.store.items() if not item.gone and not Path(item.path).exists()]
+        if not has_prefix(path, self.prefix) and (not missing or is_icloud_placeholder(path)):
+            return
         digest = _digest(path)
-        renamed = next(
-            (item for item in self.store.by_digest(digest) if not item.gone and not Path(item.path).exists()), None
-        )
+        renamed = next((item for item in missing if item.digest == digest), None)
         if renamed:
             log.info("%s was renamed to %s", Path(renamed.path).name, path.name)
             previous, renamed.path = renamed.path, str(path)
             self.store.save(renamed, previous_path=previous)
-        else:
+        elif has_prefix(path, self.prefix):
             self.store.save(Item(str(path), digest))
             log.info("new screenshot %s", path.name)
 

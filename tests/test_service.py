@@ -34,7 +34,7 @@ class NoObserver:
 def test_a_screenshot_vanishing_during_the_startup_scan_does_not_stop_the_service(tmp_path, monkeypatch):
     folder = tmp_path / "screenshots"
     folder.mkdir()
-    (folder / "vanishing.png").write_bytes(b"png")
+    (folder / "mac1 vanishing.png").write_bytes(b"png")
     monkeypatch.setattr(service, "STATE", tmp_path / "state")
     monkeypatch.setattr(service, "Observer", NoObserver)
     monkeypatch.setattr(service, "_wait_for_access", lambda folder: None)
@@ -42,7 +42,7 @@ def test_a_screenshot_vanishing_during_the_startup_scan_does_not_stop_the_servic
     monkeypatch.setattr(service.time, "sleep", stop)
 
     with pytest.raises(Stopped):
-        service.run(folder)
+        service.run(folder, "mac1")
 
 
 def test_a_missing_screenshot_folder_is_waited_for_and_announced(tmp_path, monkeypatch):
@@ -63,7 +63,7 @@ def test_the_service_downloads_icloud_placeholders_it_reads(tmp_path, monkeypatc
     monkeypatch.setattr(service, "_wait_for_access", stop)
     try:
         with pytest.raises(Stopped):
-            service.run(tmp_path)
+            service.run(tmp_path, "mac1")
         assert system.getiopolicy_np(*policy) == IOPOL_MATERIALIZE_DATALESS_FILES_ON
     finally:
         system.setiopolicy_np(*policy, previous)

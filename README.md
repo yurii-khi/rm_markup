@@ -20,13 +20,21 @@ allowed to notify, clicking the notice opens the screenshot.
 From this checkout:
 
 ```sh
-uv run screen-markup install --label com.example.screen-markup
+uv run screen-markup install --prefix <name>
 ```
 
 This installs the tool with `uv tool install` and registers a LaunchAgent that starts at login and
-restarts if it stops. `uv run screen-markup uninstall` removes both; screenshots, their marked-up
-versions and the state stay. `uv run screen-markup status` shows whether it runs and what it is doing.
-Logs go to `~/Library/Logs/screen-markup.log`.
+restarts if it stops. `--prefix` is this Mac's name for its screenshots: install sets macOS to
+start every screenshot's file name with it (`<name> 2026-10-22 at 2.18.11 PM.png`), and the tool
+handles only files named that way. With several Macs sharing one screenshot folder through iCloud,
+give each Mac its own prefix: each sends and bakes only its own screenshots, without waiting for
+the others' to sync. `--label` sets the LaunchAgent's reverse-DNS label (default
+`local.screen-markup`).
+
+`uv run screen-markup uninstall` removes the tool and the LaunchAgent and sets macOS back to the
+screenshot name it used before install; screenshots, their marked-up versions and the state stay.
+`uv run screen-markup status` shows whether it runs and what it is doing. Logs go to
+`~/Library/Logs/screen-markup.log`.
 
 macOS may ask whether screen-markup (it shows as Python) may access iCloud Drive. Until you allow
 it in System Settings → Privacy & Security → Files and Folders, the tool waits, logs the denial
@@ -37,11 +45,13 @@ and notifies you once.
 To run it in a terminal instead:
 
 ```sh
-uv run screen-markup run
+uv run screen-markup run --prefix <name>
 ```
 
 This watches the macOS screenshot folder (`--folder` to override). Screenshots already there on the
-first run stay put. Each new one goes to the tablet, set to open with the red fine liner (`PEN` in `rmcloud.py`). When you close a document you drew on, the
+first run stay put, and so do files without the prefix; renaming a screenshot it already sent, with
+or without the prefix, keeps it the same document. Each new one goes to the tablet, set to open
+with the red fine liner (`PEN` in `rmcloud.py`). When you close a document you drew on, the
 strokes are baked into the screenshot and into the tablet's copy, usually within half a minute
 (up to a minute and a half for a document untouched for 20 minutes). Drawing on the same document
 again adds to it. A document holding anything the tool cannot draw (added pages, typed text,
