@@ -44,14 +44,21 @@ def read_rmdoc(rmdoc: Path) -> list[Stroke]:
     with zipfile.ZipFile(rmdoc) as archive:
         names = archive.namelist()
         content = json.loads(archive.read(next(name for name in names if name.endswith(".content"))))
-        pages = [page for page in content.get("cPages", {}).get("pages", []) if "deleted" not in page]
+        pages = _page_ids(content)
         if len(pages) > 1:
             raise Unbakeable("has added pages; remove them to bake it")
         layers = [name for name in names if name.endswith(".rm")]
-        page = [name for name in layers if pages and Path(name).stem == pages[0]["id"]]
+        page = [name for name in layers if pages and Path(name).stem == pages[0]]
         if layers and not page:
             raise Unbakeable("has strokes on a page this version cannot find")
         return read_page(archive.read(page[0])) if page else []
+
+
+def _page_ids(content: dict) -> list[str]:
+    """Format 2 lists pages under cPages; format 1, still written for some documents, as plain ids."""
+    if "cPages" in content:
+        return [page["id"] for page in content["cPages"]["pages"] if "deleted" not in page]
+    return content.get("pages", [])
 
 
 def read_page(data: bytes) -> list[Stroke]:
