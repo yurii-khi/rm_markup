@@ -2,6 +2,7 @@ import json
 import os
 import re
 import subprocess
+import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +10,12 @@ from pathlib import Path
 RMAPI = os.environ.get("SCREEN_MARKUP_RMAPI", str(Path.home() / ".local/bin/rmapi"))
 FOLDER = "screenshots"
 TIMEOUT_SECONDS = 300
+PEN = {
+    "LastTool": "Finelinerv2",
+    "LastPen": "Finelinerv2",
+    "LastFinelinerv2Color": "Red",
+    "LastFinelinerv2Size": "1",
+}
 LISTING_LINE = re.compile(r"^(\w{3}) +(\d{1,2}) (\d{4}) +(\d{2}:\d{2})  (.*)$")
 
 
@@ -58,7 +65,13 @@ def modified(name: str) -> datetime:
 
 
 def put(pdf: Path) -> None:
-    _run("put", str(pdf), f"/{FOLDER}")
+    """Uploads the page as a document that opens with the red fine liner."""
+    rmdoc = pdf.with_suffix(".rmdoc")
+    document = uuid.uuid4()
+    with zipfile.ZipFile(rmdoc, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"{document}.content", json.dumps({"fileType": "pdf", "extraMetadata": PEN}))
+        archive.write(pdf, f"{document}.pdf")
+    _run("put", str(rmdoc), f"/{FOLDER}")
 
 
 def get(name: str, into: Path) -> Path:

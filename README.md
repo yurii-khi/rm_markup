@@ -41,7 +41,7 @@ uv run screen-markup run
 ```
 
 This watches the macOS screenshot folder (`--folder` to override). Screenshots already there on the
-first run stay put. Each new one goes to the tablet. When you close a document you drew on, the
+first run stay put. Each new one goes to the tablet, set to open with the red fine liner (`PEN` in `rmcloud.py`). When you close a document you drew on, the
 strokes are baked into the screenshot and into the tablet's copy, usually within half a minute
 (up to a minute and a half for a document untouched for 20 minutes). Drawing on the same document
 again adds to it. A document holding anything the tool cannot draw (added pages, typed text,

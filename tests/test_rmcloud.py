@@ -1,6 +1,8 @@
+import json
 import os
 import zipfile
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -61,3 +63,22 @@ def test_rmapi_asking_for_a_pairing_code_fails_at_once_instead_of_waiting(tmp_pa
         os.dup2(terminal, 0)
         for fd in (keyboard, typing, terminal):
             os.close(fd)
+
+
+def test_a_new_document_opens_with_the_red_fine_liner(tmp_path, monkeypatch):
+    pdf = tmp_path / "shot.pdf"
+    pdf.write_bytes(b"page")
+    uploads = {}
+
+    def run(*args, cwd=None):
+        with zipfile.ZipFile(args[1]) as archive:
+            uploads.update({Path(name).suffix: archive.read(name) for name in archive.namelist()})
+        uploads["args"] = args
+
+    monkeypatch.setattr(rmcloud, "_run", run)
+    rmcloud.put(pdf)
+
+    assert uploads["args"] == ("put", str(tmp_path / "shot.rmdoc"), "/screenshots")
+    assert uploads[".pdf"] == b"page"
+    pen = json.loads(uploads[".content"])["extraMetadata"]
+    assert (pen["LastTool"], pen["LastFinelinerv2Color"]) == ("Finelinerv2", "Red")
