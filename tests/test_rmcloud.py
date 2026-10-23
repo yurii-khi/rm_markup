@@ -81,4 +81,4 @@ def test_a_new_document_opens_with_the_red_fine_liner(tmp_path, monkeypatch):
     assert uploads["args"] == ("put", str(tmp_path / "shot.rmdoc"), "/screenshots")
     assert uploads[".pdf"] == b"page"
     pen = json.loads(uploads[".content"])["extraMetadata"]
-    assert (pen["LastTool"], pen["LastFinelinerv2Color"]) == ("Finelinerv2", "Red")
+    assert (pen["LastTool"], pen["LastFinelinerv2Color"], pen["LastFinelinerv2Size"]) == ("Finelinerv2", "Red", "3")

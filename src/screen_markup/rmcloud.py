@@ -14,7 +14,7 @@ PEN = {
     "LastTool": "Finelinerv2",
     "LastPen": "Finelinerv2",
     "LastFinelinerv2Color": "Red",
-    "LastFinelinerv2Size": "1",
+    "LastFinelinerv2Size": "3",
 }
 LISTING_LINE = re.compile(r"^(\w{3}) +(\d{1,2}) (\d{4}) +(\d{2}:\d{2})  (.*)$")
 
