@@ -20,8 +20,8 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 
-STATE = Path.home() / "Library/Application Support/screen_markup"
-LOG = Path.home() / "Library/Logs/screen-markup.log"
+STATE = Path.home() / "Library/Application Support/rm_markup"
+LOG = Path.home() / "Library/Logs/rm-markup.log"
 RETRY_SECONDS = 60
 PROMPT_NOTICE_SECONDS = 10
 
@@ -88,7 +88,7 @@ def _single_instance():
             return lock
         except BlockingIOError:
             if not waiting:
-                log.info("another screen-markup is running; waiting for it to stop")
+                log.info("another rm-markup is running; waiting for it to stop")
                 waiting = True
             time.sleep(RETRY_SECONDS)
 
@@ -103,7 +103,7 @@ def _wait_for_access(folder: Path) -> None:
             return
         except PermissionError:
             log.error(
-                "macOS denies access to %s: allow screen-markup in System Settings → Privacy & Security → "
+                "macOS denies access to %s: allow rm-markup in System Settings → Privacy & Security → "
                 "Files and Folders (or Full Disk Access)",
                 folder,
             )
@@ -124,7 +124,7 @@ def _list_waiting_for_dialog(folder: Path) -> None:
     reader.join(PROMPT_NOTICE_SECONDS)
     if reader.is_alive():
         log.warning("waiting for macOS to allow access to %s: answer the dialog on screen", folder)
-        notify.send("Allow screen-markup to read the screenshots folder in the macOS dialog")
+        notify.send("Allow rm-markup to read the screenshots folder in the macOS dialog")
         reader.join()
     if isinstance(outcome[0], Exception):
         raise outcome[0]

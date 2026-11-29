@@ -2,7 +2,7 @@ import ctypes
 
 import pytest
 
-from screen_markup import service
+from rm_markup import service
 
 IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3
 IOPOL_SCOPE_PROCESS = 0

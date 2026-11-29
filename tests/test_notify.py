@@ -1,4 +1,4 @@
-from screen_markup import notify
+from rm_markup import notify
 
 
 def test_clicking_the_notice_opens_the_screenshot_with_terminal_notifier_from_the_path(tmp_path, monkeypatch):

@@ -7,7 +7,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-RMAPI = os.environ.get("SCREEN_MARKUP_RMAPI", str(Path.home() / ".local/bin/rmapi"))
+RMAPI = os.environ.get("RM_MARKUP_RMAPI", str(Path.home() / ".local/bin/rmapi"))
 FOLDER = "screenshots"
 TIMEOUT_SECONDS = 300
 PEN = {

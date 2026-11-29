@@ -12,7 +12,7 @@ from .targets import target_image
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="screen-markup")
+    parser = argparse.ArgumentParser(prog="rm-markup")
     commands = parser.add_subparsers(dest="command", required=True)
     draw = commands.add_parser("compose", help="draw a downloaded document's strokes onto its image")
     draw.add_argument("rmdoc", type=Path)

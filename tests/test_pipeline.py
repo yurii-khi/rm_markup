@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageChops
 
-from screen_markup import files, pipeline as pipeline_module, rmcloud
+from rm_markup import files, pipeline as pipeline_module, rmcloud
 from pages import with_unknown_block
-from screen_markup.compose import compose
-from screen_markup.pipeline import POLL_WHILE_ACTIVE, Pipeline
-from screen_markup.store import Store
-from screen_markup.strokes import read_page
-from screen_markup.tracking import HOLD
+from rm_markup.compose import compose
+from rm_markup.pipeline import POLL_WHILE_ACTIVE, Pipeline
+from rm_markup.store import Store
+from rm_markup.strokes import read_page
+from rm_markup.tracking import HOLD
 
 STROKES = (Path(__file__).parent / "fixtures/portrait-targets.rm").read_bytes()
 LONG_AGO = datetime(2000, 1, 1, tzinfo=timezone.utc)

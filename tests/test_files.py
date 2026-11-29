@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from screen_markup.files import _added_time, _set_added_time, _Timespec, is_screenshot, replace_keeping_metadata
+from rm_markup.files import _added_time, _set_added_time, _Timespec, is_screenshot, replace_keeping_metadata
 
 
 @pytest.mark.parametrize(

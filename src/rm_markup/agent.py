@@ -11,7 +11,7 @@ from . import rmcloud
 from .service import LOG, STATE
 from .store import Item, Store
 
-DEFAULT_LABEL = "local.screen-markup"
+DEFAULT_LABEL = "local.rm-markup"
 EPOCH = datetime.fromtimestamp(0, timezone.utc)
 AGENTS = Path.home() / "Library/LaunchAgents"
 SOURCE = Path(__file__).resolve().parents[2]
@@ -38,7 +38,7 @@ def install(label: str, prefix: str) -> None:
                 "ThrottleInterval": 30,
                 "EnvironmentVariables": {
                     "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-                    "SCREEN_MARKUP_RMAPI": rmcloud.RMAPI,
+                    "RM_MARKUP_RMAPI": rmcloud.RMAPI,
                 },
                 "StandardOutPath": str(LOG.with_suffix(".launchd.log")),
                 "StandardErrorPath": str(LOG.with_suffix(".launchd.log")),
@@ -57,7 +57,7 @@ def uninstall() -> None:
     (AGENTS / f"{label}.plist").unlink(missing_ok=True)
     (STATE / "label").unlink(missing_ok=True)
     _restore_screenshot_name()
-    tool = subprocess.run(["uv", "tool", "uninstall", "screen-markup"], capture_output=True, text=True)
+    tool = subprocess.run(["uv", "tool", "uninstall", "rm-markup"], capture_output=True, text=True)
     if tool.returncode != 0:
         raise SystemExit(f"unloaded {label}, but uv tool uninstall failed: {tool.stderr.strip()}")
     print(f"uninstalled {label}; screenshots, their marked-up versions and the state in {STATE} stay")
@@ -94,9 +94,9 @@ def _install_tool() -> Path:
     if (SOURCE / "pyproject.toml").exists():
         subprocess.run(["uv", "tool", "install", "--force", "--reinstall", str(SOURCE)], check=True)
     bin_dir = subprocess.run(["uv", "tool", "dir", "--bin"], capture_output=True, text=True, check=True).stdout.strip()
-    binary = Path(bin_dir) / "screen-markup"
+    binary = Path(bin_dir) / "rm-markup"
     if not binary.exists():
-        raise SystemExit(f"no screen-markup at {binary}; run this from the source checkout")
+        raise SystemExit(f"no rm-markup at {binary}; run this from the source checkout")
     return binary
 
 

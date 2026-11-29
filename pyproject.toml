@@ -1,17 +1,32 @@
 [project]
-name = "screen-markup"
+name = "rm-markup"
 version = "0.1.0"
 description = "Mark up Mac screenshots on a reMarkable tablet"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics",
+]
 dependencies = [
     "pillow>=13.0.0",
     "rmscene>=0.8.0",
     "watchdog>=6.0.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/yurii-khi/rm_markup"
+Issues = "https://github.com/yurii-khi/rm_markup/issues"
+
 [project.scripts]
-screen-markup = "screen_markup:main"
+rm-markup = "rm_markup:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]

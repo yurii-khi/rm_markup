@@ -5,7 +5,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-TITLE = "Screen markup"
+TITLE = "RM Markup"
 
 
 def send(message: str, open_path: Path | None = None) -> None:

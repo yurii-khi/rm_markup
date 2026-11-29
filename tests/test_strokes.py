@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from pages import with_hidden_layer, with_typed_text, with_unknown_block
-from screen_markup.strokes import Unbakeable, read_page, read_rmdoc
+from rm_markup.strokes import Unbakeable, read_page, read_rmdoc
 
 PAGE = (Path(__file__).parent / "fixtures/portrait-targets.rm").read_bytes()
 

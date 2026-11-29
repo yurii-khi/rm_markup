@@ -4,10 +4,10 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from rmscene import scene_items as si
 
-from screen_markup.compose import RM_UNITS_PER_INCH, compose, save, to_pixels
-from screen_markup.page import POINTS_PER_INCH
-from screen_markup.strokes import Stroke, read_page
-from screen_markup.targets import target_centres
+from rm_markup.compose import RM_UNITS_PER_INCH, compose, save, to_pixels
+from rm_markup.page import POINTS_PER_INCH
+from rm_markup.strokes import Stroke, read_page
+from rm_markup.targets import target_centres
 
 FIXTURE = Path(__file__).parent / "fixtures/portrait-targets.rm"
 

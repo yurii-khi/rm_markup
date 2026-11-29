@@ -3,7 +3,7 @@ import zlib
 
 from PIL import Image
 
-from screen_markup.page import write_pdf
+from rm_markup.page import write_pdf
 
 
 def test_pdf_page_is_the_image_flattened_onto_white_without_loss(tmp_path):

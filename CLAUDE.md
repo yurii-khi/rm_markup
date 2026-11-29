@@ -1,4 +1,4 @@
-# screen_markup
+# rm_markup
 
 Python 3.12 `uv` package: Mac screenshots go to a reMarkable as one-page PDFs, and the strokes
 drawn there come back baked into the original image.

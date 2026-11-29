@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from screen_markup import rmcloud
+from rm_markup import rmcloud
 
 
 def test_replace_uploads_the_baked_page_without_its_strokes(tmp_path, monkeypatch):
