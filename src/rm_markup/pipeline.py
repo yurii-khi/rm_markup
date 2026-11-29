@@ -10,6 +10,7 @@ from PIL import Image
 
 from . import notify, rmcloud
 from .compose import compose, save
+from .config import Config
 from .files import has_prefix, is_icloud_placeholder, is_screenshot, replace_keeping_metadata
 from .page import write_pdf
 from .store import Item, Store
@@ -27,9 +28,9 @@ SIGN_IN_FAILURE = re.compile(r"token|auth|unauthori[sz]ed|regist", re.IGNORECASE
 
 
 class Pipeline:
-    def __init__(self, folder: Path, store: Store, staging: Path, prefix: str, cloud=rmcloud, alert=notify.send):
+    def __init__(self, folder: Path, store: Store, staging: Path, config: Config, cloud, alert=notify.send):
         self.folder = folder
-        self.prefix = prefix
+        self.config = config
         self.store = store
         self.staging = staging
         self.cloud = cloud
@@ -73,7 +74,7 @@ class Pipeline:
 
     def _arrive(self, path: Path) -> None:
         missing = [item for item in self.store.items() if not item.gone and not Path(item.path).exists()]
-        if not has_prefix(path, self.prefix) and (not missing or is_icloud_placeholder(path)):
+        if not has_prefix(path, self.config.prefix) and (not missing or is_icloud_placeholder(path)):
             return
         digest = _digest(path)
         renamed = next((item for item in missing if item.digest == digest), None)
@@ -81,7 +82,7 @@ class Pipeline:
             log.info("%s was renamed to %s", Path(renamed.path).name, path.name)
             previous, renamed.path = renamed.path, str(path)
             self.store.save(renamed, previous_path=previous)
-        elif has_prefix(path, self.prefix):
+        elif has_prefix(path, self.config.prefix):
             self.store.save(Item(str(path), digest))
             log.info("new screenshot %s", path.name)
 
@@ -165,7 +166,7 @@ class Pipeline:
             marked = compose(original, strokes)
             self.staging.mkdir(parents=True, exist_ok=True)
             staged = self.staging / path.name
-            save(marked, staged, like=original)
+            save(marked, staged, like=original, quality=self.config.jpeg_quality)
             write_pdf(marked, _staged_pdf(staged))
             item.staged = str(staged)
             self.store.save(item)
@@ -202,7 +203,8 @@ class Pipeline:
         _staged_pdf(staged).unlink(missing_ok=True)
         item.staged, item.digest = None, _digest(path)
         log.info("marked up %s", path.name)
-        self.alert(f"{path.name} is marked up", open_path=path)
+        if self.config.notify_when_marked_up:
+            self.alert(f"{path.name} is marked up", open_path=path)
 
     def _cloud_failed(self, error: Exception, now: datetime) -> None:
         if SIGN_IN_FAILURE.search(str(error)):

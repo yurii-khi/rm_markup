@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from rm_markup import rmcloud
+from rm_markup.config import Config, Pen
 
 
 def test_replace_uploads_the_baked_page_without_its_strokes(tmp_path, monkeypatch):
@@ -19,14 +20,14 @@ def test_replace_uploads_the_baked_page_without_its_strokes(tmp_path, monkeypatc
     baked.write_bytes(b"baked")
     uploads = {}
 
-    def run(*args, cwd=None):
+    def run(self, *args, cwd=None):
         uploaded = args[-2]
         with zipfile.ZipFile(uploaded) as archive:
             uploads[uploaded] = {name: archive.read(name) for name in archive.namelist()}
         uploads["args"] = args
 
-    monkeypatch.setattr(rmcloud, "_run", run)
-    rmcloud.replace(rmdoc, baked)
+    monkeypatch.setattr(rmcloud.Cloud, "_run", run)
+    rmcloud.Cloud(Config()).replace(rmdoc, baked)
 
     assert uploads["args"][:2] == ("put", "--force")
     assert uploads["args"][-1] == "/screenshots"
@@ -51,34 +52,49 @@ def test_rmapi_asking_for_a_pairing_code_fails_at_once_instead_of_waiting(tmp_pa
     asks = tmp_path / "rmapi"
     asks.write_text("#!/bin/sh\nread -r code && exit 0\nexit 1\n")
     asks.chmod(0o755)
-    monkeypatch.setattr(rmcloud, "RMAPI", str(asks))
     monkeypatch.setattr(rmcloud, "TIMEOUT_SECONDS", 3)
     keyboard, typing = os.pipe()
     terminal = os.dup(0)
     os.dup2(keyboard, 0)
     try:
         with pytest.raises(rmcloud.RmapiError, match="ls failed"):
-            rmcloud.listing()
+            rmcloud.Cloud(Config(rmapi=asks)).listing()
     finally:
         os.dup2(terminal, 0)
         for fd in (keyboard, typing, terminal):
             os.close(fd)
 
 
-def test_a_new_document_opens_with_the_red_fine_liner(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "config, folder, pen",
+    [
+        (Config(), "/screenshots", ("Finelinerv2", "Red", "3")),
+        (
+            Config(tablet_folder="marked", pen=Pen(tool="Pencilv2", color="Blue", size="2")),
+            "/marked",
+            ("Pencilv2", "Blue", "2"),
+        ),
+    ],
+)
+def test_a_new_document_goes_to_the_tablet_folder_and_opens_with_the_pen(tmp_path, monkeypatch, config, folder, pen):
     pdf = tmp_path / "shot.pdf"
     pdf.write_bytes(b"page")
     uploads = {}
 
-    def run(*args, cwd=None):
+    def run(self, *args, cwd=None):
         with zipfile.ZipFile(args[1]) as archive:
             uploads.update({Path(name).suffix: archive.read(name) for name in archive.namelist()})
         uploads["args"] = args
 
-    monkeypatch.setattr(rmcloud, "_run", run)
-    rmcloud.put(pdf)
+    monkeypatch.setattr(rmcloud.Cloud, "_run", run)
+    rmcloud.Cloud(config).put(pdf)
 
-    assert uploads["args"] == ("put", str(tmp_path / "shot.rmdoc"), "/screenshots")
+    assert uploads["args"] == ("put", str(tmp_path / "shot.rmdoc"), folder)
     assert uploads[".pdf"] == b"page"
-    pen = json.loads(uploads[".content"])["extraMetadata"]
-    assert (pen["LastTool"], pen["LastFinelinerv2Color"], pen["LastFinelinerv2Size"]) == ("Finelinerv2", "Red", "3")
+    tool, color, size = pen
+    assert json.loads(uploads[".content"])["extraMetadata"] == {
+        "LastTool": tool,
+        "LastPen": tool,
+        f"Last{tool}Color": color,
+        f"Last{tool}Size": size,
+    }

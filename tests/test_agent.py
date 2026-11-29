@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from rm_markup import agent, rmcloud
+from rm_markup import agent, config
+from rm_markup.config import Config
 from rm_markup.store import Item, Store
 
 
@@ -66,21 +67,32 @@ def launchd(tmp_path, monkeypatch, defaults):
     return fake
 
 
-def test_install_registers_a_login_agent_that_restarts_and_finds_rmapi(tmp_path, monkeypatch, launchd):
-    monkeypatch.setattr(rmcloud, "RMAPI", "/opt/tools/rmapi")
-
-    agent.install("com.example.rm-markup", "mac1")
+def test_install_registers_a_login_agent_that_restarts_and_reads_its_settings(tmp_path, launchd):
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup"))
 
     plist = plistlib.loads((tmp_path / "LaunchAgents/com.example.rm-markup.plist").read_bytes())
-    assert plist["ProgramArguments"] == [str(tmp_path / "bin/rm-markup"), "run", "--prefix", "mac1"]
+    assert plist["ProgramArguments"] == [str(tmp_path / "bin/rm-markup"), "run"]
     assert plist["RunAtLoad"] and plist["KeepAlive"]
-    assert plist["EnvironmentVariables"]["RM_MARKUP_RMAPI"] == "/opt/tools/rmapi"
+    assert list(plist["EnvironmentVariables"]) == ["PATH"]
     assert f"gui/{os.getuid()}/com.example.rm-markup" in launchd.loaded
     assert (tmp_path / "state/label").read_text() == "com.example.rm-markup"
 
 
+def test_an_agent_that_does_not_start_at_login_is_not_kept_alive_either(tmp_path, launchd):
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup", start_at_login=False))
+
+    plist = plistlib.loads((tmp_path / "LaunchAgents/com.example.rm-markup.plist").read_bytes())
+    assert not plist["RunAtLoad"] and not plist["KeepAlive"]
+
+
+def test_install_refuses_without_a_prefix(launchd):
+    with pytest.raises(SystemExit, match="no prefix"):
+        agent.install(Config())
+
+
 def test_status_lists_a_screenshot_that_was_never_sent(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(agent, "STATE", tmp_path)
+    monkeypatch.setattr(config, "PATH", tmp_path / "config.json")
     monkeypatch.setattr(agent, "_launchctl", lambda *args, check=True: subprocess.CompletedProcess(args, 0, "pid = 7", ""))
     store = Store(tmp_path / "state.sqlite")
     store.save(Item(str(tmp_path / "waiting.png"), "digest"))
@@ -88,13 +100,26 @@ def test_status_lists_a_screenshot_that_was_never_sent(tmp_path, monkeypatch, ca
 
     agent.status()
 
-    assert "waiting.png: sending to the tablet" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "waiting.png: sending to the tablet" in out
+    assert f"settings: {tmp_path / 'config.json'}" in out
+
+
+def test_status_reports_an_invalid_settings_file_instead_of_failing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(agent, "STATE", tmp_path)
+    monkeypatch.setattr(config, "PATH", tmp_path / "config.json")
+    (tmp_path / "config.json").write_text("{")
+    monkeypatch.setattr(agent, "_launchctl", lambda *args, check=True: subprocess.CompletedProcess(args, 0, "pid = 7", ""))
+
+    agent.status()
+
+    assert f"settings: {tmp_path / 'config.json'}: Expecting" in capsys.readouterr().out
 
 
 def test_installing_under_a_new_label_unloads_the_old_agent(tmp_path, launchd):
-    agent.install("com.example.old", "mac1")
+    agent.install(Config(prefix="mac1", label="com.example.old"))
 
-    agent.install("com.example.new", "mac1")
+    agent.install(Config(prefix="mac1", label="com.example.new"))
 
     assert launchd.loaded == {f"gui/{os.getuid()}/com.example.new"}
     assert sorted(path.name for path in (tmp_path / "LaunchAgents").iterdir()) == ["com.example.new.plist"]
@@ -113,9 +138,9 @@ def test_a_failed_tool_uninstall_is_reported(tmp_path, monkeypatch):
 
 
 def test_reinstalling_waits_for_launchd_to_unload_the_running_agent(launchd):
-    agent.install("com.example.rm-markup", "mac1")
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup"))
 
-    agent.install("com.example.rm-markup", "mac1")
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup"))
 
     assert launchd.loaded == {f"gui/{os.getuid()}/com.example.rm-markup"}
 
@@ -127,8 +152,8 @@ def test_install_names_screenshots_after_the_prefix_and_uninstall_puts_the_name_
     defaults.values.update(before)
     monkeypatch.setattr(agent.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "", ""))
 
-    agent.install("com.example.rm-markup", "mac1")
-    agent.install("com.example.rm-markup", "mac1")
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup"))
+    agent.install(Config(prefix="mac1", label="com.example.rm-markup"))
     assert defaults.values["name"] == "mac1"
 
     agent.uninstall()

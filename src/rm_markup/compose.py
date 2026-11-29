@@ -29,10 +29,10 @@ def compose(image: Image.Image, strokes: list[Stroke]) -> Image.Image:
     return result if image.has_transparency_data else result.convert("RGB")
 
 
-def save(image: Image.Image, path: Path, like: Image.Image) -> None:
+def save(image: Image.Image, path: Path, like: Image.Image, quality: int) -> None:
     options = {key: like.info[key] for key in ("dpi", "icc_profile") if key in like.info}
     if like.format == "JPEG":
-        options.update(quality=95, subsampling=0)
+        options.update(quality=quality, subsampling=0)
     image.save(path, **options)
 
 

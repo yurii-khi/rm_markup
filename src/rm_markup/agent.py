@@ -7,11 +7,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import rmcloud
+from . import config as settings
+from .config import Config
 from .service import LOG, STATE
 from .store import Item, Store
 
-DEFAULT_LABEL = "local.rm-markup"
 EPOCH = datetime.fromtimestamp(0, timezone.utc)
 AGENTS = Path.home() / "Library/LaunchAgents"
 SOURCE = Path(__file__).resolve().parents[2]
@@ -19,9 +19,12 @@ UNLOAD_SECONDS = 10
 SCREENCAPTURE = "com.apple.screencapture"
 
 
-def install(label: str, prefix: str) -> None:
+def install(config: Config) -> None:
+    if config.prefix is None:
+        raise SystemExit("no prefix is set: run rm-markup install --prefix <name>")
+    label = config.label
     binary = _install_tool()
-    _name_screenshots(prefix)
+    _name_screenshots(config.prefix)
     previous = _label()
     if previous != label:
         _unload(previous)
@@ -32,14 +35,11 @@ def install(label: str, prefix: str) -> None:
         plistlib.dumps(
             {
                 "Label": label,
-                "ProgramArguments": [str(binary), "run", "--prefix", prefix],
-                "RunAtLoad": True,
-                "KeepAlive": True,
+                "ProgramArguments": [str(binary), "run"],
+                "RunAtLoad": config.start_at_login,
+                "KeepAlive": config.start_at_login,
                 "ThrottleInterval": 30,
-                "EnvironmentVariables": {
-                    "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-                    "RM_MARKUP_RMAPI": rmcloud.RMAPI,
-                },
+                "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
                 "StandardOutPath": str(LOG.with_suffix(".launchd.log")),
                 "StandardErrorPath": str(LOG.with_suffix(".launchd.log")),
             }
@@ -48,7 +48,10 @@ def install(label: str, prefix: str) -> None:
     (STATE / "label").write_text(label)
     _unload(label)
     _launchctl("bootstrap", _domain(), str(plist))
-    print(f"installed {label}; it starts at login and restarts if it stops")
+    if config.start_at_login:
+        print(f"installed {label}; it starts at login and restarts if it stops")
+    else:
+        print(f"installed {label}; start it with launchctl kickstart {_domain()}/{label}")
 
 
 def uninstall() -> None:
@@ -68,6 +71,11 @@ def status() -> None:
     agent = _launchctl("print", f"{_domain()}/{label}", check=False)
     pid = re.search(r"\bpid = (\d+)", agent.stdout)
     print(f"{label}: " + (f"running (pid {pid[1]})" if pid else "not running" if agent.returncode == 0 else "not installed"))
+    try:
+        settings.load()
+        print(f"settings: {settings.PATH}")
+    except settings.Invalid as error:
+        print(f"settings: {error}")
     database = STATE / "state.sqlite"
     if not database.exists():
         return
@@ -138,7 +146,7 @@ def _defaults(*args: str) -> subprocess.CompletedProcess:
 
 def _label() -> str:
     path = STATE / "label"
-    return path.read_text().strip() if path.exists() else DEFAULT_LABEL
+    return path.read_text().strip() if path.exists() else Config().label
 
 
 def _domain() -> str:

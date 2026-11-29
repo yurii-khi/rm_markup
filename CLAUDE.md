@@ -5,7 +5,8 @@ drawn there come back baked into the original image.
 
 - Gate: `uv run pytest`.
 - Every `rmapi` call goes through `rmcloud.py`; the reMarkable cloud API is unofficial.
-- On the tablet the tool touches only the `screenshots` folder at the root.
+- On the tablet the tool touches only one folder at the root: the configured `tablet_folder`
+  (default `screenshots`).
 - Never read, print or log rmapi's config file; it holds the pairing token.
 - Stroke placement depends on two constants: the PDF page has one point per image pixel
   (`page.py`), and strokes use 227 units per inch (`compose.py`). Change either only with a new

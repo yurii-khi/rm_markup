@@ -37,6 +37,13 @@ class Store:
         (value,) = self._db.execute("select value from meta where key = 'installed_at'").fetchone()
         return datetime.fromisoformat(value)
 
+    def meta(self, key: str) -> str | None:
+        row = self._db.execute("select value from meta where key = ?", (key,)).fetchone()
+        return row and row[0]
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._db.execute("replace into meta values (?, ?)", (key, value))
+
     def items(self) -> list[Item]:
         return [self._item(row) for row in self._db.execute(f"select {', '.join(COLUMNS)} from items")]
 

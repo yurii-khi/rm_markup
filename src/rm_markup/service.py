@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -13,14 +14,16 @@ from pathlib import Path
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from . import notify
+from . import config as settings, notify
+from .config import Config
 from .files import download_icloud_placeholders_on_read
 from .pipeline import Pipeline
+from .rmcloud import Cloud
 from .store import Store
 
 log = logging.getLogger(__name__)
 
-STATE = Path.home() / "Library/Application Support/rm_markup"
+STATE = settings.app_dir()
 LOG = Path.home() / "Library/Logs/rm-markup.log"
 RETRY_SECONDS = 60
 PROMPT_NOTICE_SECONDS = 10
@@ -52,18 +55,21 @@ class _Arrivals(FileSystemEventHandler):
         self.arrivals.put(Path(event.dest_path))
 
 
-def run(folder: Path, prefix: str) -> None:
+def run(prefix: str | None = None, folder: Path | None = None) -> None:
     download_icloud_placeholders_on_read()
+    config = _wait_for_config({"prefix": prefix, "folder": folder})
+    folder = (config.folder or screenshots_folder()).resolve()
     _wait_for_access(folder)
     lock = _single_instance()
     store = Store(STATE / "state.sqlite")
     store.install(datetime.now().astimezone())
-    pipeline = Pipeline(folder, store, STATE / "staging", prefix)
+    _check_tablet_folder(store, config.tablet_folder)
+    pipeline = Pipeline(folder, store, STATE / "staging", config, Cloud(config))
     arrivals = queue.Queue()
     observer = Observer()
     observer.schedule(_Arrivals(arrivals), str(folder))
     observer.start()
-    log.info("watching %s for screenshots named %s", folder, prefix)
+    log.info("watching %s for screenshots named %s", folder, config.prefix)
     for path in folder.iterdir():
         arrivals.put(path)
     while True:
@@ -75,6 +81,31 @@ def run(folder: Path, prefix: str) -> None:
         except Exception:
             log.exception("tick failed")
         time.sleep(1)
+
+
+def _wait_for_config(overrides: dict) -> Config:
+    """A launchd job that exits on a bad file would only be relaunched with the same file."""
+    announced = False
+    while True:
+        try:
+            config = replace(settings.load(), **{key: value for key, value in overrides.items() if value is not None})
+            if config.prefix is None:
+                raise settings.Invalid("no prefix is set: run rm-markup install --prefix <name>")
+            return config
+        except settings.Invalid as error:
+            log.error("%s", error)
+            if not announced:
+                notify.send(f"Settings need fixing: {error}")
+                announced = True
+        time.sleep(RETRY_SECONDS)
+
+
+def _check_tablet_folder(store: Store, folder: str) -> None:
+    previous = store.meta("tablet_folder") or Config().tablet_folder
+    if previous != folder and any(not item.gone for item in store.items()):
+        log.warning("the tablet folder is now %s; documents tracked in %s drop out of tracking", folder, previous)
+        notify.send(f"Documents in the tablet's {previous} folder are no longer tracked")
+    store.set_meta("tablet_folder", folder)
 
 
 def _single_instance():

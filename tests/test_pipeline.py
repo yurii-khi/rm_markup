@@ -11,6 +11,7 @@ from PIL import Image, ImageChops
 from rm_markup import files, pipeline as pipeline_module, rmcloud
 from pages import with_unknown_block
 from rm_markup.compose import compose
+from rm_markup.config import Config
 from rm_markup.pipeline import POLL_WHILE_ACTIVE, Pipeline
 from rm_markup.store import Store
 from rm_markup.strokes import read_page
@@ -106,7 +107,7 @@ def alerts():
 
 @pytest.fixture
 def pipeline(folder, store, cloud, tmp_path, alerts):
-    return Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda message, open_path=None: alerts.append(message))
+    return Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda message, open_path=None: alerts.append(message))
 
 
 def screenshot(folder: Path, name: str) -> Path:
@@ -147,7 +148,7 @@ def test_a_new_screenshot_is_sent_once_even_across_a_restart(folder, store, clou
     path, now = sent(pipeline, folder)
     pipeline.offer(path)
 
-    restarted = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    restarted = Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda *args, **kwargs: None)
     scan(restarted)
     run(restarted, now, 3)
 
@@ -168,7 +169,7 @@ def test_screenshots_from_before_the_first_run_stay_put_and_later_ones_go(tmp_pa
     screenshot(folder, "shot old")
     store = Store(tmp_path / "fresh.sqlite")
     store.install(datetime.now(timezone.utc) + timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    pipeline = Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda *args, **kwargs: None)
     scan(pipeline)
     run(pipeline, T0, 3)
 
@@ -176,7 +177,7 @@ def test_screenshots_from_before_the_first_run_stay_put_and_later_ones_go(tmp_pa
 
     store = Store(tmp_path / "later.sqlite")
     store.install(datetime.now(timezone.utc) - timedelta(seconds=1))
-    pipeline = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    pipeline = Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda *args, **kwargs: None)
     pipeline.offer(screenshot(folder, "shot new"))
     run(pipeline, T0, 3)
 
@@ -234,7 +235,7 @@ def test_a_document_deleted_on_the_tablet_is_never_sent_again(folder, store, clo
 
     del cloud.docs["shot"]
     now = run(pipeline, now + timedelta(minutes=2), 2 * 60)
-    restarted = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    restarted = Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda *args, **kwargs: None)
     scan(restarted)
     run(restarted, now, 3)
 
@@ -484,6 +485,22 @@ def test_a_finished_markup_is_announced(folder, cloud, pipeline, alerts):
     assert alerts == ["shot.png is marked up"]
 
 
+def test_a_muted_finished_markup_is_not_announced_but_unreadable_ink_still_is(folder, store, cloud, tmp_path, alerts):
+    muted = Pipeline(
+        folder, store, tmp_path / "staging", Config(prefix=PREFIX, notify_when_marked_up=False),
+        cloud,
+        alert=lambda message, open_path=None: alerts.append(message),
+    )
+    path, now = sent(muted, folder)
+
+    cloud.draw("shot", now + timedelta(seconds=30))
+    run(muted, now + timedelta(seconds=30), 60)
+    cloud.draw("shot", now + timedelta(minutes=5), strokes=with_unknown_block(STROKES))
+    run(muted, now + timedelta(minutes=5), 5 * 60)
+
+    assert alerts == ["shot has ink this version cannot read"]
+
+
 def test_ink_the_reader_cannot_parse_stays_on_the_tablet_and_is_announced(folder, cloud, pipeline, alerts):
     path, now = sent(pipeline, folder)
     before = path.read_bytes()
@@ -626,13 +643,13 @@ def test_a_screenshot_renamed_without_the_prefix_still_gets_its_markup(folder, s
 
 
 def test_documents_tracked_before_the_prefix_are_still_baked(folder, store, cloud, tmp_path):
-    earlier = Pipeline(folder, store, tmp_path / "staging", "legacy", cloud, alert=lambda *args, **kwargs: None)
+    earlier = Pipeline(folder, store, tmp_path / "staging", Config(prefix="legacy"), cloud, alert=lambda *args, **kwargs: None)
     path = screenshot(folder, "legacy")
     earlier.offer(path)
     now = run(earlier, T0, 3)
     before = path.read_bytes()
 
-    upgraded = Pipeline(folder, store, tmp_path / "staging", PREFIX, cloud, alert=lambda *args, **kwargs: None)
+    upgraded = Pipeline(folder, store, tmp_path / "staging", Config(prefix=PREFIX), cloud, alert=lambda *args, **kwargs: None)
     cloud.draw("legacy", now + timedelta(minutes=1))
     run(upgraded, now + timedelta(minutes=2), 60)
 

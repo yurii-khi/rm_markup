@@ -5,6 +5,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 from rmscene import scene_items as si
 
 from rm_markup.compose import RM_UNITS_PER_INCH, compose, save, to_pixels
+from rm_markup.config import Config
 from rm_markup.page import POINTS_PER_INCH
 from rm_markup.strokes import Stroke, read_page
 from rm_markup.targets import target_centres
@@ -79,7 +80,7 @@ def test_saved_output_keeps_the_resolution_and_colour_profile(tmp_path):
     Image.new("RGB", (10, 10), "white").save(source, dpi=(144, 144), icc_profile=b"profile")
     original = Image.open(source)
 
-    save(compose(original, []), tmp_path / "out.png", like=original)
+    save(compose(original, []), tmp_path / "out.png", like=original, quality=95)
 
     result = Image.open(tmp_path / "out.png")
     assert result.info["dpi"] == pytest.approx((144, 144), abs=0.01)
@@ -105,7 +106,7 @@ def test_a_jpeg_screenshot_is_saved_without_visible_loss(tmp_path):
     drawn.save(tmp_path / "shot.jpg", quality=95, subsampling=0)
     original = Image.open(tmp_path / "shot.jpg")
 
-    save(compose(original, []), tmp_path / "saved.jpg", like=original)
+    save(compose(original, []), tmp_path / "saved.jpg", like=original, quality=Config().jpeg_quality)
 
     difference = ImageChops.difference(original, Image.open(tmp_path / "saved.jpg"))
     assert max(ImageStat.Stat(difference).mean) < 0.5
